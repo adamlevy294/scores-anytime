@@ -1,9 +1,9 @@
-const CACHE_NAME = "scores-anytime-shell-v2";
+const CACHE_NAME = "scores-anytime-shell-v3";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./app.js?v=af245bb",
-  "./styles.css?v=af245bb",
+  "./app.js?v=5a56703",
+  "./styles.css?v=5a56703",
   "./manifest.webmanifest",
   "./assets/icon.svg",
   "./assets/icon-192.png",
