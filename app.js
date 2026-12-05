@@ -47,7 +47,7 @@ const ESPN_TEAM_API_URL = "https://site.api.espn.com/apis/site/v2/sports/basketb
 const ISRAEL_TEAM_PROXY_URL = "https://r.jina.ai/http://basket.co.il/team.asp?TeamId=";
 const STANDINGS_URLS = {
   nba: "https://site.api.espn.com/apis/v2/sports/basketball/nba/standings?season=2027",
-  euroleague: "https://api-live.euroleague.net/v1/standings?seasonCode=E2026",
+  euroleague: "https://r.jina.ai/http://api-live.euroleague.net/v1/standings?seasonCode=E2026",
   israel: "https://r.jina.ai/https://basket.co.il/table.asp?cYear=2027"
 };
 const LEAGUE_BACKGROUND_LOGOS = {
@@ -546,7 +546,10 @@ async function fetchEuroleagueStandings() {
     gamesRequest
   ]);
   if (!response.ok) throw new Error(`שגיאת שרת (${response.status})`);
-  const xml = new DOMParser().parseFromString(await response.text(), "application/xml");
+  const text = await response.text();
+  const xmlStart = text.indexOf("<standings");
+  if (xmlStart < 0) throw new Error("דירוג היורוליג התקבל בפורמט לא צפוי");
+  const xml = new DOMParser().parseFromString(text.slice(xmlStart), "application/xml");
   if (xml.querySelector("parsererror")) throw new Error("דירוג היורוליג התקבל בפורמט לא תקין");
   const logos = indexGameTeamLogos(games);
   const rows = Array.from(xml.querySelectorAll("team")).map((team) => {
