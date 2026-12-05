@@ -73,6 +73,8 @@ const ISRAEL_TEAM_NAMES_EN = {
 };
 const ISRAEL_TZ = "Asia/Jerusalem";
 const FOLLOWED_TEAMS_STORAGE_KEY = "scoresAnyTimeFollowedTeams";
+const LIVE_SCORE_REFRESH_INTERVAL = 30_000;
+const IDLE_SCORE_REFRESH_INTERVAL = 180_000;
 const dataCache = new Map();
 const gameDetailsByKey = new Map();
 const teamDetailsByKey = new Map();
@@ -180,6 +182,7 @@ const TEXT = {
     live: "בשידור", final: "הסתיים", notStarted: "טרם החל", noTime: "שעה טרם נקבעה",
     noTimeUpcoming: "שעה לא נקבעה", vs: "נגד", data: "נתונים", updated: "עודכן ב־",
     loadError: "לא הצלחנו לטעון את המשחקים", checkConnection: "בדקו את החיבור ונסו שוב.",
+    liveRefreshError: "עדכון התוצאות נכשל · נסו לרענן",
     scheduleUnavailable: "לוח המשחקים לא זמין", retrySoon: "נסו לרענן בעוד רגע.",
     switchLanguage: "Switch language", sourceOfficial: "מנהלת הליגה"
   },
@@ -222,6 +225,7 @@ const TEXT = {
     live: "LIVE", final: "Final", notStarted: "Not started", noTime: "Time TBD",
     noTimeUpcoming: "Time TBD", vs: "vs", data: "Data", updated: "Updated ",
     loadError: "Couldn't load the games", checkConnection: "Check your connection and try again.",
+    liveRefreshError: "Score refresh failed · try refreshing",
     scheduleUnavailable: "Schedule unavailable", retrySoon: "Please refresh in a moment.",
     switchLanguage: "החלפת שפה", sourceOfficial: "Israeli Basketball Premier League"
   }
@@ -489,20 +493,23 @@ function normalizeIsraelGame(game) {
   const date = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
   const homeScore = Number(game.score_team1);
   const awayScore = Number(game.score_team2);
-  const hasScore = Number.isFinite(homeScore) && Number.isFinite(awayScore) && (homeScore > 0 || awayScore > 0);
-  const isLive = Number(game.isLive) === 0 && !hasScore;
+  const isLive = Number(game.isLive) === 0;
+  const hasRecordedScore = Number.isFinite(homeScore) && Number.isFinite(awayScore)
+    && (homeScore > 0 || awayScore > 0);
+  const hasScore = isLive || hasRecordedScore;
+  const isFinal = !isLive && hasRecordedScore;
   return {
     date,
     time: game.game_time || "",
-    status: hasScore ? "final" : isLive ? "live" : "scheduled",
-    statusText: hasScore ? "הסתיים" : isLive ? "בשידור" : "",
+    status: isLive ? "live" : isFinal ? "final" : "scheduled",
+    statusText: isLive ? "בשידור" : isFinal ? "הסתיים" : "",
     home: {
       name: displayIsraelTeamName(game.team_name_1 || "קבוצה"),
       nameEn: game.team_name_eng_1 || game.team_name_1 || "Team",
       id: game.team1,
       abbreviation: game.team_name_eng_1,
       logo: game.team_icon_1,
-      score: hasScore ? String(homeScore) : ""
+      score: hasScore && Number.isFinite(homeScore) ? String(homeScore) : ""
     },
     away: {
       name: displayIsraelTeamName(game.team_name_2 || "קבוצה"),
@@ -510,11 +517,11 @@ function normalizeIsraelGame(game) {
       id: game.team2,
       abbreviation: game.team_name_eng_2,
       logo: game.team_icon_2,
-      score: hasScore ? String(awayScore) : ""
+      score: hasScore && Number.isFinite(awayScore) ? String(awayScore) : ""
     },
     venue: "",
-    homeWinner: hasScore && homeScore > awayScore,
-    awayWinner: hasScore && awayScore > homeScore
+    homeWinner: isFinal && homeScore > awayScore,
+    awayWinner: isFinal && awayScore > homeScore
   };
 }
 
@@ -528,9 +535,10 @@ function normalizeEuroleagueGame(game) {
   const state = String(game.status || "").toLowerCase();
   const isFinal = ["result", "finished", "final"].includes(state);
   const isLive = ["live", "playing", "inprogress", "in_progress"].includes(state);
-  const hasScore = isFinal || isLive;
   const homeScore = Number(game.home?.score);
   const awayScore = Number(game.away?.score);
+  const hasLiveScore = isLive && Number.isFinite(homeScore) && Number.isFinite(awayScore);
+  const showScore = isFinal || hasLiveScore;
   return {
     date: getIsraelDate(date),
     time: new Intl.DateTimeFormat("he-IL", {
@@ -547,7 +555,7 @@ function normalizeEuroleagueGame(game) {
       id: game.home?.code || game.home?.tla,
       abbreviation: game.home?.tla,
       logo: game.home?.imageUrls?.crest,
-      score: hasScore ? String(homeScore) : ""
+      score: showScore && Number.isFinite(homeScore) ? String(homeScore) : ""
     },
     away: {
       name: game.away?.name || "קבוצה",
@@ -555,7 +563,7 @@ function normalizeEuroleagueGame(game) {
       id: game.away?.code || game.away?.tla,
       abbreviation: game.away?.tla,
       logo: game.away?.imageUrls?.crest,
-      score: hasScore ? String(awayScore) : ""
+      score: showScore && Number.isFinite(awayScore) ? String(awayScore) : ""
     },
     venue: game.venue?.name || "",
     homeWinner: isFinal && homeScore > awayScore,
@@ -1485,15 +1493,26 @@ function updateLeagueLabels() {
   els.heroSummary.textContent = t("leagueSummary");
 }
 
-async function loadView({ force = false } = {}) {
+function scheduleScoreRefresh(hasLiveGames) {
+  clearTimeout(refreshTimer);
+  const interval = hasLiveGames ? LIVE_SCORE_REFRESH_INTERVAL : IDLE_SCORE_REFRESH_INTERVAL;
+  refreshTimer = setTimeout(() => loadView({ force: true, silent: true }), interval);
+}
+
+async function loadView({ force = false, silent = false } = {}) {
   const requestId = ++latestRequest;
+  clearTimeout(refreshTimer);
   if (force) dataCache.clear();
   renderLeagueButtons();
   renderDateStrip();
   syncViewMode();
   updateLeagueLabels();
-  setLoading();
-  els.refresh.classList.add("is-loading");
+  if (!silent) {
+    setLoading();
+    els.refresh.classList.add("is-loading");
+  }
+  let hasLiveGames = false;
+  let refreshFailed = false;
   try {
     const dayRequest = fetchLeagueDate(activeLeague, selectedDate)
       .then((games) => ({ games }))
@@ -1501,7 +1520,7 @@ async function loadView({ force = false } = {}) {
     const upcomingRequest = fetchUpcoming(activeLeague)
       .then((games) => ({ games }))
       .catch((error) => ({ error }));
-    const standingsRequest = standingsView
+    const standingsRequest = standingsView && !silent
       ? fetchStandings(activeLeague).then((groups) => ({ groups })).catch((error) => ({ error }))
       : Promise.resolve(null);
     const [dayResult, upcomingResult, standingsResult] = await Promise.all([
@@ -1510,22 +1529,29 @@ async function loadView({ force = false } = {}) {
       standingsRequest
     ]);
     if (requestId !== latestRequest) return;
+    hasLiveGames = [...(dayResult.games || []), ...(upcomingResult.games || [])]
+      .some((game) => game.status === "live");
     if (dayResult.error) {
       console.error("Failed to load basketball games:", dayResult.error);
-      setError(els.gamesList, t("loadError"), t("checkConnection"));
+      refreshFailed = true;
+      if (!silent) setError(els.gamesList, t("loadError"), t("checkConnection"));
     } else {
       renderGames(dayResult.games, selectedDate, upcomingResult.games || []);
     }
     if (upcomingResult.error) {
       console.error("Failed to load upcoming basketball games:", upcomingResult.error);
-      setError(els.upcomingList, t("scheduleUnavailable"), t("retrySoon"));
-      els.upcomingCount.textContent = "!";
+      refreshFailed = true;
+      if (!silent) {
+        setError(els.upcomingList, t("scheduleUnavailable"), t("retrySoon"));
+        els.upcomingCount.textContent = "!";
+      }
     } else {
       renderUpcoming(upcomingResult.games);
     }
     if (standingsResult?.error) {
       console.error("Failed to load league standings:", standingsResult.error);
-      setError(els.standingsPanel, t("standingsError"), t("standingsDetail"));
+      refreshFailed = true;
+      if (!silent) setError(els.standingsPanel, t("standingsError"), t("standingsDetail"));
     } else if (standingsResult) {
       renderStandings(standingsResult.groups);
     }
@@ -1534,15 +1560,22 @@ async function loadView({ force = false } = {}) {
       minute: "2-digit",
       timeZone: ISRAEL_TZ
     }).format(new Date());
-    els.updated.textContent = `${t("updated")}${updatedTime}`;
+    els.updated.textContent = refreshFailed ? t("liveRefreshError") : `${t("updated")}${updatedTime}`;
   } catch (error) {
     if (requestId !== latestRequest) return;
     console.error("Failed to load basketball games:", error);
-    setError(els.gamesList, t("loadError"), t("checkConnection"));
-    setError(els.upcomingList, t("scheduleUnavailable"), t("retrySoon"));
-    els.upcomingCount.textContent = "!";
+    if (silent) {
+      els.updated.textContent = t("liveRefreshError");
+    } else {
+      setError(els.gamesList, t("loadError"), t("checkConnection"));
+      setError(els.upcomingList, t("scheduleUnavailable"), t("retrySoon"));
+      els.upcomingCount.textContent = "!";
+    }
   } finally {
-    if (requestId === latestRequest) els.refresh.classList.remove("is-loading");
+    if (requestId === latestRequest) {
+      els.refresh.classList.remove("is-loading");
+      scheduleScoreRefresh(hasLiveGames);
+    }
   }
 }
 
@@ -1715,4 +1748,3 @@ document.documentElement.dir = activeLanguage === "he" ? "rtl" : "ltr";
 renderLeagueButtons();
 setLeagueBackgroundLogo(activeLeague);
 setLanguage(activeLanguage);
-refreshTimer = setInterval(() => loadView({ force: true }), 180_000);
