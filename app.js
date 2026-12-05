@@ -1,0 +1,1424 @@
+const LEAGUES = {
+  nba: {
+    name: "NBA",
+    nameEn: "NBA",
+    fullName: "NBA",
+    shortName: "NBA",
+    subtitle: "ארצות הברית",
+    subtitleEn: "United States",
+    description: "הליגה הטובה בעולם. כל התוצאות, כל המשחקים.",
+    descriptionEn: "The world's best league. Every score, every game.",
+    endpoint: "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard",
+    source: "ESPN",
+    sourceUrl: "https://www.espn.com/nba/scoreboard",
+    mark: "NBA"
+  },
+  euroleague: {
+    name: "יורוליג",
+    nameEn: "EuroLeague",
+    fullName: "יורוליג",
+    shortName: "יורו",
+    subtitle: "אירופה",
+    subtitleEn: "Europe",
+    description: "הבמה הגדולה של אירופה. תוצאות ולוח משחקים.",
+    descriptionEn: "Europe's biggest stage. Scores and schedules.",
+    source: "EuroLeague",
+    sourceUrl: "https://www.euroleaguebasketball.net/euroleague/",
+    mark: "EL"
+  },
+  israel: {
+    name: "ליגה ישראלית",
+    nameEn: "Israeli League",
+    fullName: "ליגת העל",
+    shortName: "ישראל",
+    subtitle: "ליגת Winner סל",
+    subtitleEn: "Winner League",
+    source: "מנהלת הליגה",
+    sourceUrl: "https://basket.co.il/results.asp",
+    mark: "IS"
+  }
+};
+
+const ISRAEL_GAMES_URL = "https://basket.co.il/pbp/json/games_all.json";
+const ISRAEL_PROXY_URL = "https://r.jina.ai/https://basket.co.il/pbp/json/games_all.json";
+const EUROLEAGUE_GAMES_URL = "https://feeds.incrowdsports.com/provider/euroleague-feeds/v2/competitions/E/seasons/E2026/games?limit=500&teamCode=&phaseTypeCode=RS";
+const EURO_ROSTER_URL = "https://feeds.incrowdsports.com/provider/euroleague-feeds/v2/competitions/E/players?limit=500&seasonCode=E2026";
+const ESPN_TEAM_API_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams";
+const ISRAEL_TEAM_PROXY_URL = "https://r.jina.ai/http://basket.co.il/team.asp?TeamId=";
+const STANDINGS_URLS = {
+  nba: "https://site.api.espn.com/apis/v2/sports/basketball/nba/standings?season=2027",
+  euroleague: "https://api-live.euroleague.net/v1/standings?seasonCode=E2026",
+  israel: "https://r.jina.ai/https://basket.co.il/table.asp?cYear=2027"
+};
+const LEAGUE_BACKGROUND_LOGOS = {
+  nba: "https://upload.wikimedia.org/wikipedia/commons/3/3c/National_Basketball_Association_logo_2017-present.svg",
+  euroleague: "https://upload.wikimedia.org/wikipedia/commons/9/90/EuroLeague_logo.svg",
+  israel: "https://basket.co.il/img/winner_logo_tmp.png"
+};
+const ISRAEL_TEAM_NAMES_EN = {
+  "הפועל י-ם": "Hapoel Jerusalem",
+  "ראשון לציון": "M. Rishon",
+  "נס ציונה": "Ness Ziona",
+  "גליל עליון": "Hapoel Galil Elion",
+  "מכבי רמת גן": "Maccabi Ramat Gan",
+  "הפועל ת\"א": "Hapoel Tel-Aviv",
+  "בני הרצליה": "Bnei Herzliya",
+  "מכבי אשדוד": "Maccabi Ashdod",
+  "הפועל אילת": "Hapoel Eilat",
+  "מכבי ת\"א": "Maccabi Tel-Aviv",
+  "הפועל חולון": "Hapoel Holon",
+  "הפועל ב\"ש": "Beer Sheva/Dimona",
+  "קריית אתא": "Ironi Kiryat Ata",
+  "הפועל העמק": "Hapoel Haemek"
+};
+const ISRAEL_TZ = "Asia/Jerusalem";
+const dataCache = new Map();
+const gameDetailsByKey = new Map();
+const teamDetailsByKey = new Map();
+let activeLeague = "nba";
+let activeLanguage = localStorage.getItem("scoresAnyTimeLanguage") === "en" ? "en" : "he";
+let selectedDate = getIsraelDate();
+let weekView = false;
+let standingsView = false;
+let activeGameDetail = null;
+let activeTeamProfile = null;
+let teamProfileRequestId = 0;
+let refreshTimer;
+let latestRequest = 0;
+
+const els = {
+  leagueList: document.getElementById("league-list"),
+  todayLabel: document.getElementById("today-label"),
+  pageTitle: document.getElementById("page-title"),
+  description: document.getElementById("league-description"),
+  heroLeague: document.getElementById("hero-league-name"),
+  heroOverline: document.getElementById("hero-overline"),
+  heroDate: document.getElementById("hero-date"),
+  heroSummary: document.getElementById("hero-summary"),
+  sourceName: document.getElementById("source-name"),
+  sourceLink: document.getElementById("league-source"),
+  officialResults: document.getElementById("official-results"),
+  dateStrip: document.getElementById("date-strip"),
+  gamesList: document.getElementById("games-list"),
+  upcomingList: document.getElementById("upcoming-list"),
+  upcomingCount: document.getElementById("upcoming-count"),
+  updated: document.getElementById("last-updated"),
+  refresh: document.getElementById("refresh-button"),
+  dayViewButton: document.getElementById("day-view-button"),
+  weekViewButton: document.getElementById("week-view-button"),
+  standingsViewButton: document.getElementById("standings-view-button"),
+  dateToolbar: document.getElementById("date-toolbar"),
+  standingsPanel: document.getElementById("standings-panel"),
+  scoresTitle: document.getElementById("scores-title"),
+  loadMoreRow: document.getElementById("load-more-row"),
+  heroTeamLogo: document.getElementById("hero-team-logo"),
+  gameDialog: document.getElementById("game-dialog"),
+  gameDialogClose: document.getElementById("game-dialog-close"),
+  gameDialogTitle: document.getElementById("game-dialog-title"),
+  gameDialogContent: document.getElementById("game-dialog-content"),
+  todayButton: document.getElementById("today-button"),
+  previousDay: document.getElementById("previous-day"),
+  nextDay: document.getElementById("next-day"),
+  upcomingFooter: document.getElementById("upcoming-footer-text")
+};
+
+const TEXT = {
+  he: {
+    liveUpdates: "עדכונים חיים", myLeagues: "הליגות שלי", noteTitle: "כל המשחקים,<br>במקום אחד.",
+    noteCaption: "תוצאות ולוח משחקים", season: "עונת 2026/27", refresh: "רענון",
+    schedule: "לוח המשחקים", heroCaption: "המשחק מתחיל כששריקת הפתיחה נשמעת.",
+    scoresAndGames: "תוצאות ומשחקים", byDay: "לפי יום", upcomingGames: "המשחקים הבאים",
+    standings: "דירוג", rank: "מקום", team: "קבוצה", played: "משחקים", wins: "ניצחונות",
+    losses: "הפסדים", percentage: "אחוז", pointDiff: "הפרש", eastern: "המזרח",
+    western: "המערב", regularSeason: "עונה סדירה", israelLeague: "ליגת Winner סל",
+    gameDetails: "פרטי המשחק", teamProfile: "פרופיל קבוצה", closeDetails: "סגירת פרטים", winner: "המנצחת",
+    roster: "סגל הקבוצה", nextTeamGames: "המשחקים הבאים של הקבוצה",
+    leagueRank: "מקום בליגה", rosterError: "לא הצלחנו לטעון את הסגל",
+    rosterUnavailable: "סגל הקבוצה לא זמין כרגע", teamScheduleError: "לא הצלחנו לטעון את המשחקים",
+    noTeamGames: "אין משחקים קרובים לקבוצה", noTeamRank: "לא נמצא דירוג לקבוצה זו",
+    homeGame: "בית", awayGame: "חוץ",
+    standingsError: "לא הצלחנו לטעון את הדירוג", standingsDetail: "בדקו את החיבור ונסו לרענן.",
+    today: "היום", officialResults: "לכל התוצאות באתר הרשמי", dontMiss: "אל תפספסו",
+    comingWeek: "מה צפוי בליגה בשבוע הקרוב", footerTagline: "כדורסל, בלי לפספס רגע.",
+    footerNote: "השעות מוצגות לפי שעון ישראל · הנתונים מתעדכנים ממקורות הליגות",
+    nba: "NBA", euroleague: "יורוליג", israel: "ליגה ישראלית",
+    nbaDescription: "הליגה הטובה בעולם. כל התוצאות, כל המשחקים.",
+    euroleagueDescription: "הבמה הגדולה של אירופה. תוצאות ולוח משחקים.",
+    israelDescription: "ליגת הכדורסל הבכירה בישראל. תוצאות ולוח משחקים.",
+    todayGames: "המשחקים של היום", selectedDay: "היום שבחרת", liveOnCourt: "על הפרקט היום",
+    selectedDayLabel: "היום שבחרת", leagueSummary: "תוצאות חיות, משחקים קרובים וכל מה שקורה בליגה.",
+    noGamesDate: "אין משחקים בתאריך הזה", noGamesDateDetail: "אפשר לבחור יום אחר או לבדוק את המשחקים הבאים.",
+    noUpcoming: "אין משחקים קרובים", noUpcomingDetail: "לוח המשחקים יתעדכן כשיפורסמו משחקים חדשים.",
+    live: "בשידור", final: "הסתיים", notStarted: "טרם החל", noTime: "שעה טרם נקבעה",
+    noTimeUpcoming: "שעה לא נקבעה", vs: "נגד", data: "נתונים", updated: "עודכן ב־",
+    loadError: "לא הצלחנו לטעון את המשחקים", checkConnection: "בדקו את החיבור ונסו שוב.",
+    scheduleUnavailable: "לוח המשחקים לא זמין", retrySoon: "נסו לרענן בעוד רגע.",
+    switchLanguage: "Switch language", sourceOfficial: "מנהלת הליגה"
+  },
+  en: {
+    liveUpdates: "Live updates", myLeagues: "MY LEAGUES", noteTitle: "Every game,<br>in one place.",
+    noteCaption: "Scores & schedules", season: "2026/27 SEASON", refresh: "Refresh",
+    schedule: "SCHEDULE", heroCaption: "The game starts when the opening whistle blows.",
+    scoresAndGames: "Scores & games", byDay: "By day", upcomingGames: "Upcoming games",
+    standings: "Standings", rank: "Rank", team: "Team", played: "GP", wins: "W",
+    losses: "L", percentage: "PCT", pointDiff: "+/-", eastern: "Eastern Conference",
+    western: "Western Conference", regularSeason: "Regular Season", israelLeague: "Winner League",
+    gameDetails: "Game details", teamProfile: "Team profile", closeDetails: "Close details", winner: "Winner",
+    roster: "Team roster", nextTeamGames: "Upcoming team games",
+    leagueRank: "League rank", rosterError: "Couldn't load the roster",
+    rosterUnavailable: "The team roster is currently unavailable", teamScheduleError: "Couldn't load team games",
+    noTeamGames: "No upcoming games for this team", noTeamRank: "No league position available",
+    homeGame: "Home", awayGame: "Away",
+    standingsError: "Couldn't load the standings", standingsDetail: "Check your connection and refresh.",
+    today: "Today", officialResults: "All scores on the official site", dontMiss: "DON'T MISS",
+    comingWeek: "Coming up in the league this week", footerTagline: "Basketball, don't miss a moment.",
+    footerNote: "Times shown in Israel time · Data updates from league sources",
+    nba: "NBA", euroleague: "EuroLeague", israel: "Israeli League",
+    nbaDescription: "The world's best league. Every score, every game.",
+    euroleagueDescription: "Europe's biggest stage. Scores and schedules.",
+    israelDescription: "Israel's top basketball league. Scores and schedules.",
+    todayGames: "Today's games", selectedDay: "Selected day", liveOnCourt: "ON THE COURT TODAY",
+    selectedDayLabel: "SELECTED DAY", leagueSummary: "Live scores, upcoming games, and everything happening in the league.",
+    noGamesDate: "No games on this date", noGamesDateDetail: "Choose another day or check upcoming games.",
+    noUpcoming: "No upcoming games", noUpcomingDetail: "The schedule will update when new games are announced.",
+    live: "LIVE", final: "Final", notStarted: "Not started", noTime: "Time TBD",
+    noTimeUpcoming: "Time TBD", vs: "vs", data: "Data", updated: "Updated ",
+    loadError: "Couldn't load the games", checkConnection: "Check your connection and try again.",
+    scheduleUnavailable: "Schedule unavailable", retrySoon: "Please refresh in a moment.",
+    switchLanguage: "החלפת שפה", sourceOfficial: "Israeli Basketball Premier League"
+  }
+};
+
+function t(key) {
+  return TEXT[activeLanguage][key] || TEXT.he[key] || key;
+}
+
+function localizedLeagueName(league) {
+  return activeLanguage === "en" ? league.nameEn : league.name;
+}
+
+function setLanguage(language) {
+  activeLanguage = language;
+  localStorage.setItem("scoresAnyTimeLanguage", language);
+  document.documentElement.lang = language;
+  document.documentElement.dir = language === "he" ? "rtl" : "ltr";
+  document.title = language === "he" ? "ScoresAnyTime — תוצאות כדורסל" : "ScoresAnyTime — Basketball Scores";
+  document.querySelector('meta[name="description"]').content = language === "he"
+    ? "ScoresAnyTime — תוצאות ולוחות משחקים של ה-NBA, היורוליג והליגה הישראלית."
+    : "ScoresAnyTime — NBA, EuroLeague and Israeli basketball scores and schedules.";
+  document.querySelectorAll("[data-i18n]").forEach((element) => {
+    element.innerHTML = t(element.dataset.i18n);
+  });
+  document.getElementById("language-button").textContent = language === "he" ? "EN" : "עברית";
+  document.getElementById("language-button").setAttribute("aria-label", t("switchLanguage"));
+  document.querySelector(".brand").setAttribute("aria-label", language === "he" ? "ScoresAnyTime — עמוד הבית" : "ScoresAnyTime — home");
+  document.querySelector(".league-sidebar").setAttribute("aria-label", language === "he" ? "בחירת ליגה" : "Choose a league");
+  document.querySelector(".hero-card").setAttribute("aria-label", language === "he" ? "משחקי היום" : "Today's games");
+  els.refresh.setAttribute("aria-label", language === "he" ? "רענון תוצאות" : "Refresh scores");
+  document.querySelector(".view-toggle").setAttribute("aria-label", language === "he" ? "בחירת תצוגה" : "Choose a view");
+  els.standingsViewButton.setAttribute("aria-label", language === "he" ? "הצגת דירוג הליגה" : "Show league standings");
+  els.gameDialogClose.setAttribute("aria-label", t("closeDetails"));
+  els.previousDay.setAttribute("aria-label", language === "he" ? "יום קודם" : "Previous day");
+  els.nextDay.setAttribute("aria-label", language === "he" ? "יום הבא" : "Next day");
+  els.dateStrip.setAttribute("aria-label", language === "he" ? "בחירת יום" : "Choose a day");
+  els.previousDay.textContent = language === "he" ? "›" : "‹";
+  els.nextDay.textContent = language === "he" ? "‹" : "›";
+  if (activeGameDetail) renderGameDialog(activeGameDetail.game, activeGameDetail.leagueId);
+  if (activeTeamProfile) {
+    renderTeamProfileLoading(activeTeamProfile);
+    loadTeamProfile(activeTeamProfile, ++teamProfileRequestId);
+  }
+  loadView();
+}
+
+function setLeagueBackgroundLogo(leagueId) {
+  const logo = LEAGUE_BACKGROUND_LOGOS[leagueId];
+  if (!logo) throw new Error(`Missing background logo for league: ${leagueId}`);
+  els.heroTeamLogo.src = logo;
+}
+
+function getIsraelDate(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: ISRAEL_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function shiftDate(dateString, days) {
+  const date = new Date(`${dateString}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function dateKey(dateString) {
+  return dateString.replaceAll("-", "");
+}
+
+function formatDay(dateString, options = { weekday: "short", day: "numeric" }) {
+  return new Intl.DateTimeFormat(activeLanguage === "he" ? "he-IL" : "en-US", { ...options, timeZone: ISRAEL_TZ })
+    .format(new Date(`${dateString}T12:00:00Z`));
+}
+
+function formatFullDate(dateString) {
+  return new Intl.DateTimeFormat(activeLanguage === "he" ? "he-IL" : "en-US", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: ISRAEL_TZ
+  }).format(new Date(`${dateString}T12:00:00Z`));
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char]);
+}
+
+function renderLeagueButtons() {
+  els.leagueList.innerHTML = Object.entries(LEAGUES).map(([id, league]) => `
+    <button class="league-button${id === activeLeague ? " is-active" : ""}" type="button"
+      data-league="${id}" aria-pressed="${id === activeLeague}">
+      <span class="league-logo">${escapeHtml(league.mark)}</span>
+      <span class="league-copy">
+        <span class="league-name">${escapeHtml(t(id))}</span>
+        <span class="league-subtitle">${escapeHtml(activeLanguage === "en" ? league.subtitleEn : league.subtitle)}</span>
+      </span>
+      <span class="league-chevron" aria-hidden="true">‹</span>
+    </button>
+  `).join("");
+}
+
+function renderDateStrip() {
+  const dates = Array.from({ length: 7 }, (_, index) => shiftDate(selectedDate, index - 2));
+  els.dateStrip.innerHTML = dates.map((date) => `
+    <button class="date-chip${date === selectedDate ? " is-active" : ""}" type="button" data-date="${date}"
+      aria-pressed="${date === selectedDate}" aria-label="${escapeHtml(formatFullDate(date))}">
+      <span>${escapeHtml(formatDay(date, { weekday: "short" }))}</span><strong>${date.slice(-2)}</strong>
+    </button>
+  `).join("");
+}
+
+function setLoading() {
+  gameDetailsByKey.clear();
+  els.gamesList.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
+  els.upcomingList.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
+  if (standingsView) els.standingsPanel.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
+  els.upcomingCount.textContent = "…";
+  els.updated.textContent = "";
+}
+
+function setError(container, title, detail) {
+  container.innerHTML = `<div class="state-card error-state"><div><strong>${escapeHtml(title)}</strong>${escapeHtml(detail)}</div></div>`;
+}
+
+function emptyState(title, detail = "") {
+  return `<div class="state-card"><div><strong>${escapeHtml(title)}</strong>${escapeHtml(detail)}</div></div>`;
+}
+
+function getLogoUrl(url, leagueId) {
+  if (!url) return "";
+  if (leagueId === "israel" && url.startsWith("/")) return `https://basket.co.il${url}`;
+  return url;
+}
+
+function normalizeTeamIdentity(value) {
+  return String(value || "").normalize("NFKC").toLowerCase().replace(/[\s"'’״׳.-]/g, "");
+}
+
+function indexGameTeamLogos(games) {
+  const logos = new Map();
+  for (const game of games) {
+    for (const team of [game.home, game.away]) {
+      if (!team.logo) continue;
+      for (const identity of [team.name, team.nameEn, team.abbreviation]) {
+        const key = normalizeTeamIdentity(identity);
+        if (key) logos.set(key, team.logo);
+      }
+    }
+  }
+  return logos;
+}
+
+function indexGameTeamIds(games) {
+  const ids = new Map();
+  for (const game of games) {
+    for (const team of [game.home, game.away]) {
+      if (!team.id) continue;
+      for (const identity of [team.name, team.nameEn, team.abbreviation]) {
+        const key = normalizeTeamIdentity(identity);
+        if (key) ids.set(key, team.id);
+      }
+    }
+  }
+  return ids;
+}
+
+function teamLogo(team, leagueId, extraClass = "") {
+  const logo = getLogoUrl(team.logo, leagueId);
+  const name = activeLanguage === "en" ? team.nameEn || team.name : team.name;
+  const initials = (team.abbreviation || name || "?").slice(0, 3);
+  const className = `team-logo${extraClass ? ` ${extraClass}` : ""}`;
+  if (!logo) return `<span class="${className}" aria-hidden="true">${escapeHtml(initials)}</span>`;
+  return `<span class="${className}"><img src="${escapeHtml(logo)}" alt="" loading="lazy" data-fallback="${escapeHtml(initials)}" onerror="this.parentElement.textContent=this.dataset.fallback"></span>`;
+}
+
+function teamName(team) {
+  return activeLanguage === "en" ? team.nameEn || team.name : team.name;
+}
+
+function normalizeEspnEvent(event) {
+  const competition = event.competitions?.[0];
+  const competitors = competition?.competitors || [];
+  const home = competitors.find((team) => team.homeAway === "home") || competitors[0];
+  const away = competitors.find((team) => team.homeAway === "away") || competitors[1];
+  if (!home || !away) return null;
+  const homeName = home.team?.displayName || home.team?.name;
+  const awayName = away.team?.displayName || away.team?.name;
+  if (!homeName || !awayName || /^TBD\b/i.test(homeName) || /^TBD\b/i.test(awayName)) return null;
+  const status = event.status?.type || competition.status?.type || {};
+  const state = status.state || "pre";
+  return {
+    id: event.id,
+    date: getIsraelDate(new Date(event.date)),
+    time: new Intl.DateTimeFormat("he-IL", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: ISRAEL_TZ
+    }).format(new Date(event.date)),
+    status: state === "in" ? "live" : state === "post" ? "final" : "scheduled",
+    statusText: state === "in" ? (status.shortDetail || "בשידור") : state === "post" ? "הסתיים" : "",
+    home: {
+      name: homeName,
+      nameEn: homeName,
+      id: home.team?.id,
+      abbreviation: home.team?.abbreviation,
+      logo: home.team?.logo || home.team?.logos?.[0]?.href,
+      score: state === "pre" ? "" : home.score?.displayValue ?? home.score ?? ""
+    },
+    away: {
+      name: awayName,
+      nameEn: awayName,
+      id: away.team?.id,
+      abbreviation: away.team?.abbreviation,
+      logo: away.team?.logo || away.team?.logos?.[0]?.href,
+      score: state === "pre" ? "" : away.score?.displayValue ?? away.score ?? ""
+    },
+    venue: competition.venue?.fullName || "",
+    homeWinner: Boolean(home.winner),
+    awayWinner: Boolean(away.winner)
+  };
+}
+
+function normalizeIsraelGame(game) {
+  const [day, month, year] = (game.game_date_txt || "").split("/");
+  if (!day || !month || !year) return null;
+  const date = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+  const homeScore = Number(game.score_team1);
+  const awayScore = Number(game.score_team2);
+  const hasScore = Number.isFinite(homeScore) && Number.isFinite(awayScore) && (homeScore > 0 || awayScore > 0);
+  const isLive = Number(game.isLive) === 0 && !hasScore;
+  return {
+    date,
+    time: game.game_time || "",
+    status: hasScore ? "final" : isLive ? "live" : "scheduled",
+    statusText: hasScore ? "הסתיים" : isLive ? "בשידור" : "",
+    home: {
+      name: displayIsraelTeamName(game.team_name_1 || "קבוצה"),
+      nameEn: game.team_name_eng_1 || game.team_name_1 || "Team",
+      id: game.team1,
+      abbreviation: game.team_name_eng_1,
+      logo: game.team_icon_1,
+      score: hasScore ? String(homeScore) : ""
+    },
+    away: {
+      name: displayIsraelTeamName(game.team_name_2 || "קבוצה"),
+      nameEn: game.team_name_eng_2 || game.team_name_2 || "Team",
+      id: game.team2,
+      abbreviation: game.team_name_eng_2,
+      logo: game.team_icon_2,
+      score: hasScore ? String(awayScore) : ""
+    },
+    venue: "",
+    homeWinner: hasScore && homeScore > awayScore,
+    awayWinner: hasScore && awayScore > homeScore
+  };
+}
+
+function displayIsraelTeamName(name) {
+  return /^הפועל\s*ת(?:"|״|&quot;)א$/.test(String(name).trim()) ? "הפועל תל אביב" : name;
+}
+
+function normalizeEuroleagueGame(game) {
+  const date = new Date(game.date);
+  if (Number.isNaN(date.getTime())) return null;
+  const state = String(game.status || "").toLowerCase();
+  const isFinal = ["result", "finished", "final"].includes(state);
+  const isLive = ["live", "playing", "inprogress", "in_progress"].includes(state);
+  const hasScore = isFinal || isLive;
+  const homeScore = Number(game.home?.score);
+  const awayScore = Number(game.away?.score);
+  return {
+    date: getIsraelDate(date),
+    time: new Intl.DateTimeFormat("he-IL", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: ISRAEL_TZ
+    }).format(date),
+    status: isFinal ? "final" : isLive ? "live" : "scheduled",
+    statusText: isFinal ? "הסתיים" : isLive ? "בשידור" : "",
+    home: {
+      name: game.home?.name || "קבוצה",
+      nameEn: game.home?.name || "Team",
+      id: game.home?.code || game.home?.tla,
+      abbreviation: game.home?.tla,
+      logo: game.home?.imageUrls?.crest,
+      score: hasScore ? String(homeScore) : ""
+    },
+    away: {
+      name: game.away?.name || "קבוצה",
+      nameEn: game.away?.name || "Team",
+      id: game.away?.code || game.away?.tla,
+      abbreviation: game.away?.tla,
+      logo: game.away?.imageUrls?.crest,
+      score: hasScore ? String(awayScore) : ""
+    },
+    venue: game.venue?.name || "",
+    homeWinner: isFinal && homeScore > awayScore,
+    awayWinner: isFinal && awayScore > homeScore
+  };
+}
+
+async function fetchJson(url) {
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`שגיאת שרת (${response.status})`);
+  return response.json();
+}
+
+function statValue(entry, name) {
+  return entry.stats?.find((stat) => stat.name === name)?.value;
+}
+
+async function fetchNbaStandings() {
+  const data = await fetchJson(STANDINGS_URLS.nba);
+  if (!Array.isArray(data.children)) throw new Error("פורמט דירוג NBA לא צפוי");
+  return data.children.map((conference) => ({
+    name: conference.name,
+    nameKey: conference.name === "Eastern Conference" ? "eastern" : "western",
+    rows: (conference.standings?.entries || []).map((entry) => {
+      const wins = Number(statValue(entry, "wins"));
+      const losses = Number(statValue(entry, "losses"));
+      const percent = Number(statValue(entry, "winPercent"));
+      return {
+        rank: statValue(entry, "playoffSeed"),
+        team: {
+          name: entry.team.displayName || entry.team.name,
+          nameEn: entry.team.displayName || entry.team.name,
+          id: entry.team.id,
+          abbreviation: entry.team.abbreviation,
+          logo: entry.team.logos?.[0]?.href || entry.team.logo
+        },
+        played: wins + losses,
+        wins,
+        losses,
+        extra: Number.isFinite(percent) ? percent.toFixed(3).replace(/^0/, "") : "—"
+      };
+    }).sort((a, b) => Number(a.rank) - Number(b.rank))
+  })).filter((group) => group.rows.length);
+}
+
+async function fetchEuroleagueStandings() {
+  const gamesRequest = fetchAllEuroleagueGames().catch((error) => {
+    console.warn("Couldn't load EuroLeague team logos:", error);
+    return [];
+  });
+  const [response, games] = await Promise.all([
+    fetch(STANDINGS_URLS.euroleague, { cache: "no-store" }),
+    gamesRequest
+  ]);
+  if (!response.ok) throw new Error(`שגיאת שרת (${response.status})`);
+  const xml = new DOMParser().parseFromString(await response.text(), "application/xml");
+  if (xml.querySelector("parsererror")) throw new Error("דירוג היורוליג התקבל בפורמט לא תקין");
+  const logos = indexGameTeamLogos(games);
+  const rows = Array.from(xml.querySelectorAll("team")).map((team) => {
+    const value = (name) => team.querySelector(name)?.textContent?.trim() || "";
+    const name = value("name");
+    const code = value("code");
+    return {
+      rank: value("ranking"),
+      team: {
+        name,
+        nameEn: name,
+        id: code,
+        abbreviation: code,
+        logo: logos.get(normalizeTeamIdentity(code)) || logos.get(normalizeTeamIdentity(name))
+      },
+      played: value("totalgames"),
+      wins: value("wins"),
+      losses: value("losses"),
+      extra: Number(value("difference")) > 0 ? `+${value("difference")}` : value("difference")
+    };
+  });
+  if (!rows.length) throw new Error("דירוג היורוליג ריק");
+  return [{ nameKey: "regularSeason", rows }];
+}
+
+async function fetchIsraelStandings() {
+  const gamesRequest = fetchAllIsraelGames().catch((error) => {
+    console.warn("Couldn't load Israeli league team logos:", error);
+    return [];
+  });
+  const [response, games] = await Promise.all([
+    fetch(STANDINGS_URLS.israel, { cache: "no-store" }),
+    gamesRequest
+  ]);
+  if (!response.ok) throw new Error(`שגיאת שרת (${response.status})`);
+  const text = await response.text();
+  const marker = text.indexOf("טבלת הליגה עונת");
+  if (marker < 0) throw new Error("לא נמצאה טבלת הליגה הישראלית");
+  const tableText = text.slice(marker).split("\n##")[0];
+  const rowPattern = /^\s*(\d+)\[([^\]]+)\]\([^)]+\)\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)([+-]\d+)/gm;
+  const logos = indexGameTeamLogos(games);
+  const teamIds = indexGameTeamIds(games);
+  const rows = Array.from(tableText.matchAll(rowPattern), (match) => ({
+    rank: match[1],
+    team: {
+      name: displayIsraelTeamName(match[2]),
+      nameEn: ISRAEL_TEAM_NAMES_EN[match[2]] || match[2],
+      id: teamIds.get(normalizeTeamIdentity(displayIsraelTeamName(match[2])))
+        || teamIds.get(normalizeTeamIdentity(ISRAEL_TEAM_NAMES_EN[match[2]])),
+      abbreviation: match[2].slice(0, 3),
+      logo: logos.get(normalizeTeamIdentity(match[2]))
+        || logos.get(normalizeTeamIdentity(ISRAEL_TEAM_NAMES_EN[match[2]]))
+    },
+    played: match[4],
+    wins: match[5],
+    losses: match[6],
+    extra: match[7]
+  }));
+  if (!rows.length) throw new Error("דירוג הליגה הישראלית ריק");
+  return [{ nameKey: "israelLeague", rows }];
+}
+
+function fetchStandings(leagueId) {
+  const key = `${leagueId}:standings`;
+  if (!dataCache.has(key)) {
+    const loaders = {
+      nba: fetchNbaStandings,
+      euroleague: fetchEuroleagueStandings,
+      israel: fetchIsraelStandings
+    };
+    const request = loaders[leagueId]().catch((error) => {
+      dataCache.delete(key);
+      throw error;
+    });
+    dataCache.set(key, request);
+  }
+  return dataCache.get(key);
+}
+
+function cacheTeamData(key, loader) {
+  if (!dataCache.has(key)) {
+    const request = loader().catch((error) => {
+      dataCache.delete(key);
+      throw error;
+    });
+    dataCache.set(key, request);
+  }
+  return dataCache.get(key);
+}
+
+function sortRoster(players) {
+  return players.sort((a, b) => {
+    const numberA = a.number === "" ? NaN : Number(a.number);
+    const numberB = b.number === "" ? NaN : Number(b.number);
+    if (Number.isFinite(numberA) && Number.isFinite(numberB)) return numberA - numberB;
+    if (Number.isFinite(numberA)) return -1;
+    if (Number.isFinite(numberB)) return 1;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+async function fetchNbaRoster(team) {
+  if (!/^\d+$/.test(String(team.id || ""))) throw new Error("מזהה קבוצת NBA לא זמין");
+  const data = await fetchJson(`${ESPN_TEAM_API_URL}/${encodeURIComponent(team.id)}/roster?season=2027`);
+  if (!Array.isArray(data.athletes)) throw new Error("סגל NBA התקבל בפורמט לא צפוי");
+  return sortRoster(data.athletes.map((athlete) => ({
+    name: athlete.fullName || athlete.displayName || "",
+    number: athlete.jersey || "",
+    position: athlete.position?.abbreviation || athlete.position?.name || "",
+    detail: athlete.displayHeight || "",
+    image: athlete.headshot?.href || ""
+  })).filter((athlete) => athlete.name));
+}
+
+async function fetchEuroleagueRoster(team) {
+  if (!team.id) throw new Error("קוד הקבוצה ביורוליג לא זמין");
+  const data = await fetchJson(EURO_ROSTER_URL);
+  if (!Array.isArray(data.data)) throw new Error("סגל היורוליג התקבל בפורמט לא צפוי");
+  return sortRoster(data.data
+    .filter((player) => player.active && player.season?.code === "E2026"
+      && String(player.club?.code) === String(team.id))
+    .map((player) => {
+      const person = player.person || {};
+      const fullName = person.passportName && person.passportSurname
+        ? `${person.passportName} ${person.passportSurname}`
+        : person.alias || person.name || "";
+      return {
+        name: fullName.toLowerCase().replace(/(^|[\s'-])([a-z])/g, (_, boundary, letter) => `${boundary}${letter.toUpperCase()}`),
+        number: player.dorsal || "",
+        position: player.positionName || "",
+        detail: person.height ? `${person.height} cm` : "",
+        image: player.images?.headshot || player.images?.action || ""
+      };
+    }).filter((player) => player.name));
+}
+
+async function fetchIsraelRoster(team) {
+  if (!team.id) throw new Error("מזהה הקבוצה הישראלית לא זמין");
+  const languageQuery = activeLanguage === "en" ? "&lang=en" : "";
+  const url = `${ISRAEL_TEAM_PROXY_URL}${encodeURIComponent(team.id)}${languageQuery}`;
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`אתר הליגה לא זמין (${response.status})`);
+  const text = await response.text();
+  const heading = activeLanguage === "en" ? "## Roster" : "## סגל הקבוצה";
+  const sectionStart = text.indexOf(heading);
+  if (sectionStart < 0) throw new Error("לא נמצא סגל הקבוצה באתר הליגה");
+  let section = text.slice(sectionStart);
+  const nextSection = section.search(/\n## (?:Official uniforms|מדים רשמיים|Team schedule|לוח משחקים)/);
+  if (nextSection >= 0) section = section.slice(0, nextSection);
+  const releasedPlayers = section.search(/\n(?:Released players|שחקנים ששוחררו)/);
+  if (releasedPlayers >= 0) section = section.slice(0, releasedPlayers);
+  const playerPattern = /!\[Image \d+: ([^\]]+)\]\(([^)]+)\)\s*([^\]]*)\]\(([^)]*PlayerId=\d+[^)]*)\)/g;
+  const players = Array.from(section.matchAll(playerPattern), (match) => {
+    const detail = match[3].match(/\*\*([^*]+)\*\*/)?.[1] || "";
+    const [position = "", height = ""] = detail.split("|");
+    return {
+      name: match[1].trim(),
+      number: match[3].match(/^\s*(\d+)\b/)?.[1] || "",
+      position: position.trim(),
+      detail: height ? `${height.trim()} m` : "",
+      image: match[2]
+    };
+  }).filter((player) => player.name);
+  if (!players.length) throw new Error("לא נמצאו שחקנים בסגל הקבוצה");
+  return sortRoster(players);
+}
+
+function fetchTeamRoster(team, leagueId) {
+  const languageKey = leagueId === "israel" ? `:${activeLanguage}` : "";
+  const key = `${leagueId}:roster:${team.id || normalizeTeamIdentity(team.name)}${languageKey}`;
+  const loaders = {
+    nba: fetchNbaRoster,
+    euroleague: fetchEuroleagueRoster,
+    israel: fetchIsraelRoster
+  };
+  return cacheTeamData(key, () => loaders[leagueId](team));
+}
+
+function isSameTeam(first, second) {
+  if (!first || !second) return false;
+  if (first.id && second.id) return String(first.id) === String(second.id);
+  const firstKeys = [first.name, first.nameEn, first.abbreviation]
+    .map(normalizeTeamIdentity).filter(Boolean);
+  const secondKeys = [second.name, second.nameEn, second.abbreviation]
+    .map(normalizeTeamIdentity).filter(Boolean);
+  return firstKeys.some((key) => secondKeys.includes(key));
+}
+
+async function fetchNbaTeamSchedule(team) {
+  if (!/^\d+$/.test(String(team.id || ""))) throw new Error("מזהה קבוצת NBA לא זמין");
+  const data = await fetchJson(`${ESPN_TEAM_API_URL}/${encodeURIComponent(team.id)}/schedule?season=2027`);
+  if (!Array.isArray(data.events)) throw new Error("לוח המשחקים של NBA התקבל בפורמט לא צפוי");
+  return data.events.map(normalizeEspnEvent).filter(Boolean);
+}
+
+function fetchTeamSchedule(team, leagueId) {
+  const key = `${leagueId}:team-schedule:${team.id || normalizeTeamIdentity(team.name)}`;
+  const loaders = {
+    nba: fetchNbaTeamSchedule,
+    euroleague: fetchAllEuroleagueGames,
+    israel: fetchAllIsraelGames
+  };
+  return cacheTeamData(key, loaders[leagueId] ? () => loaders[leagueId](team) : () => {
+    throw new Error(`לא נמצא לוח משחקים עבור ${leagueId}`);
+  }).then((games) => games.filter((game) =>
+    (game.status === "scheduled" || game.status === "live")
+    && game.date >= getIsraelDate()
+    && (isSameTeam(game.home, team) || isSameTeam(game.away, team))
+  ).sort(compareGames).slice(0, 5));
+}
+
+async function fetchIsraelGames() {
+  try {
+    const data = await fetchJson(ISRAEL_GAMES_URL);
+    if (Array.isArray(data?.[0]?.games)) return data[0].games.map(normalizeIsraelGame).filter(Boolean);
+    throw new Error("פורמט נתונים לא צפוי");
+  } catch (directError) {
+    let response;
+    try {
+      response = await fetch(ISRAEL_PROXY_URL, { cache: "no-store" });
+    } catch (proxyError) {
+      throw new Error(`לא ניתן להתחבר לאתר הליגה (${proxyError.message || directError.message})`);
+    }
+    if (!response.ok) throw new Error(`אתר הליגה לא זמין (${response.status})`);
+    const text = await response.text();
+    const marker = text.indexOf("Markdown Content:");
+    const start = text.indexOf("[", marker >= 0 ? marker : 0);
+    if (start < 0) throw new Error("לא ניתן לקרוא את נתוני הליגה הישראלית");
+    const jsonText = extractJsonArray(text, start);
+    let data;
+    try {
+      data = JSON.parse(jsonText);
+    } catch {
+      throw new Error("נתוני הליגה הישראלית התקבלו בפורמט לא תקין");
+    }
+    if (!Array.isArray(data?.[0]?.games)) throw new Error("נתוני המשחקים של הליגה הישראלית אינם זמינים");
+    return data[0].games.map(normalizeIsraelGame).filter(Boolean);
+  }
+}
+
+function fetchAllIsraelGames() {
+  const key = "israel:all-games";
+  if (!dataCache.has(key)) {
+    const request = fetchIsraelGames().catch((error) => {
+      dataCache.delete(key);
+      throw error;
+    });
+    dataCache.set(key, request);
+  }
+  return dataCache.get(key);
+}
+
+function fetchAllEuroleagueGames() {
+  const key = "euroleague:all-games";
+  if (!dataCache.has(key)) {
+    const request = fetchJson(EUROLEAGUE_GAMES_URL).then((data) => {
+      if (!Array.isArray(data?.data)) throw new Error("נתוני היורוליג התקבלו בפורמט לא צפוי");
+      return data.data.map(normalizeEuroleagueGame).filter(Boolean);
+    }).catch((error) => {
+      dataCache.delete(key);
+      throw error;
+    });
+    dataCache.set(key, request);
+  }
+  return dataCache.get(key);
+}
+
+function extractJsonArray(text, start) {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === "[") depth += 1;
+    else if (char === "]" && --depth === 0) return text.slice(start, index + 1);
+  }
+  throw new Error("נתוני המשחקים חלקיים");
+}
+
+async function fetchLeagueDate(leagueId, date) {
+  const key = `${leagueId}:${date}`;
+  if (dataCache.has(key)) return dataCache.get(key);
+  let promise;
+  if (leagueId === "israel") {
+    promise = fetchAllIsraelGames().then((games) => games.filter((game) => game.date === date));
+  } else if (leagueId === "euroleague") {
+    promise = fetchAllEuroleagueGames().then((games) => games.filter((game) => game.date === date));
+  } else {
+    const sourceDates = [shiftDate(date, -1), date];
+    promise = Promise.all(sourceDates.map((sourceDate) => fetchEspnSourceDate(leagueId, sourceDate)))
+      .then((games) => uniqueGames(games.flat().filter((game) => game.date === date)));
+  }
+  dataCache.set(key, promise);
+  try {
+    return await promise;
+  } catch (error) {
+    dataCache.delete(key);
+    throw error;
+  }
+}
+
+function fetchEspnSourceDate(leagueId, date) {
+  const key = `${leagueId}:source:${date}`;
+  if (!dataCache.has(key)) {
+    const league = LEAGUES[leagueId];
+    const url = `${league.endpoint}?dates=${dateKey(date)}`;
+    const request = fetchJson(url)
+      .then((data) => (data.events || []).map(normalizeEspnEvent).filter(Boolean))
+      .catch((error) => {
+        dataCache.delete(key);
+        throw error;
+      });
+    dataCache.set(key, request);
+  }
+  return dataCache.get(key);
+}
+
+function uniqueGames(games) {
+  const seen = new Set();
+  return games.filter((game) => {
+    const key = game.id || `${game.date}:${game.time}:${game.home.name}:${game.away.name}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+async function fetchUpcoming(leagueId) {
+  const today = getIsraelDate();
+  if (leagueId === "israel") {
+    const allGames = await fetchAllIsraelGames();
+    return allGames
+      .filter((game) => game.date >= today && game.status !== "final")
+      .sort(compareGames)
+      .slice(0, 6);
+  }
+  if (leagueId === "euroleague") {
+    const allGames = await fetchAllEuroleagueGames();
+    return allGames
+      .filter((game) => game.date >= today && game.status !== "final")
+      .sort(compareGames)
+      .slice(0, 6);
+  }
+  const sourceDates = Array.from({ length: 9 }, (_, index) => shiftDate(today, index - 1));
+  const results = await Promise.all(sourceDates.map((date) => fetchEspnSourceDate(leagueId, date)));
+  return uniqueGames(results.flat())
+    .filter((game) => game.date >= today && game.status !== "final")
+    .sort(compareGames)
+    .slice(0, 6);
+}
+
+function compareGames(a, b) {
+  return `${a.date} ${a.time || "99:99"}`.localeCompare(`${b.date} ${b.time || "99:99"}`);
+}
+
+function statusLabel(game) {
+  if (game.status === "live") return `<span class="game-status is-live">${escapeHtml(t("live"))}</span>`;
+  if (game.status === "final") return `<span class="game-status is-final">${escapeHtml(t("final"))}</span>`;
+  return `<span class="game-status">${escapeHtml(t("notStarted"))}</span>`;
+}
+
+function gameCard(game, leagueId) {
+  const gameKey = registerGame(game, leagueId);
+  const homeScore = game.home.score === "" ? "" : escapeHtml(game.home.score);
+  const awayScore = game.away.score === "" ? "" : escapeHtml(game.away.score);
+  const meta = game.status === "scheduled"
+    ? `<span class="game-time">${escapeHtml(game.time || t("noTime"))}</span>`
+    : statusLabel(game);
+  const date = weekView ? `<span class="game-extra">${escapeHtml(formatDay(game.date, { weekday: "short", day: "numeric", month: "short" }))}</span>` : "";
+  const extra = game.venue ? `<span class="game-extra">${escapeHtml(game.venue)}</span>` : "";
+  return `
+    <article class="game-card" data-game-key="${escapeHtml(gameKey)}">
+      <div class="game-teams">
+        ${teamTrigger(game.home, leagueId, "game-team", `<span class="team-score${game.homeWinner ? " is-winner" : ""}">${homeScore}</span>`)}
+        ${teamTrigger(game.away, leagueId, "game-team", `<span class="team-score${game.awayWinner ? " is-winner" : ""}">${awayScore}</span>`)}
+      </div>
+      <div class="game-meta">${date}${meta}${extra}<button class="game-detail-open" type="button" aria-label="${escapeHtml(t("gameDetails"))}">↗ <span>${escapeHtml(t("gameDetails"))}</span></button></div>
+    </article>
+  `;
+}
+
+function upcomingCard(game, leagueId) {
+  const gameKey = registerGame(game, leagueId);
+  const dateText = formatDay(game.date, { weekday: "long", day: "numeric", month: "short" });
+  return `
+    <article class="upcoming-card" data-game-key="${escapeHtml(gameKey)}">
+      <div class="upcoming-date"><span>${escapeHtml(dateText)}</span><time>${escapeHtml(game.time || t("noTimeUpcoming"))}</time></div>
+      <div class="upcoming-matchup">
+        ${teamTrigger(game.home, leagueId, "upcoming-team")}
+        <span class="upcoming-vs">${escapeHtml(t("vs"))}</span>
+        ${teamTrigger(game.away, leagueId, "upcoming-team")}
+      </div>
+      <button class="upcoming-detail-open" type="button">${escapeHtml(t("gameDetails"))} ↗</button>
+    </article>
+  `;
+}
+
+function registerGame(game, leagueId) {
+  const identity = game.id || [game.date, game.time, game.home.name, game.away.name].join("|");
+  const key = `${leagueId}:${identity}`;
+  gameDetailsByKey.set(key, { game, leagueId });
+  return key;
+}
+
+function registerTeam(team, leagueId) {
+  const identity = team.id || normalizeTeamIdentity(team.name);
+  const key = `${leagueId}:${identity}`;
+  teamDetailsByKey.set(key, { team, leagueId });
+  return key;
+}
+
+function teamTrigger(team, leagueId, className, suffix = "") {
+  const teamKey = registerTeam(team, leagueId);
+  return `
+    <button class="${className} team-trigger" type="button" data-team-key="${escapeHtml(teamKey)}">
+      ${teamLogo(team, leagueId)}
+      <span class="${className === "standing-team" ? "standing-team-name" : "team-name"}">${escapeHtml(teamName(team))}</span>
+      ${suffix}
+    </button>
+  `;
+}
+
+function gameDetailTeam(gameTeam, leagueId, isWinner) {
+  const score = gameTeam.score === "" || gameTeam.score == null ? "—" : escapeHtml(gameTeam.score);
+  const logoClass = `detail-team-emblem${isWinner ? " winner-emblem" : ""}`;
+  const teamKey = registerTeam(gameTeam, leagueId);
+  return `
+    <button class="game-detail-team${isWinner ? " is-winner" : ""}" type="button" data-team-key="${escapeHtml(teamKey)}">
+      ${teamLogo(gameTeam, leagueId, logoClass)}
+      <strong>${escapeHtml(teamName(gameTeam))}</strong>
+      <span class="game-detail-score">${score}</span>
+      ${isWinner ? `<span class="game-detail-winner">${escapeHtml(t("winner"))}</span><span class="winner-confetti" aria-hidden="true"></span>` : ""}
+    </button>
+  `;
+}
+
+function renderGameDialog(game, leagueId) {
+  const isFinal = game.status === "final";
+  const homeWinner = isFinal && Boolean(game.homeWinner);
+  const awayWinner = isFinal && Boolean(game.awayWinner);
+  const status = game.status === "final" ? t("final") : game.status === "live" ? t("live") : t("notStarted");
+  const venue = game.venue ? `<span>${escapeHtml(game.venue)}</span>` : "";
+
+  els.gameDialog.classList.remove("team-profile-dialog");
+  els.gameDialog.classList.toggle("has-winner", homeWinner || awayWinner);
+  els.gameDialog.querySelector(".eyebrow span[data-i18n]").textContent = t("gameDetails");
+  els.gameDialogTitle.textContent = `${teamName(game.home)} ${t("vs")} ${teamName(game.away)}`;
+  els.gameDialogContent.innerHTML = `
+    <div class="game-detail-teams">
+      ${gameDetailTeam(game.home, leagueId, homeWinner)}
+      <span class="game-detail-vs">${escapeHtml(t("vs"))}</span>
+      ${gameDetailTeam(game.away, leagueId, awayWinner)}
+    </div>
+    <div class="game-detail-meta">
+      <span class="game-detail-status${game.status === "live" ? " is-live" : ""}">${escapeHtml(status)}</span>
+      <span>${escapeHtml(formatFullDate(game.date))}</span>
+      <span>${escapeHtml(game.time || t("noTime"))}</span>
+      ${venue}
+    </div>
+  `;
+}
+
+function findTeamStanding(team, groups) {
+  for (const group of groups) {
+    const row = group.rows.find((entry) => isSameTeam(entry.team, team));
+    if (!row) continue;
+    return {
+      rank: row.rank,
+      group: group.nameKey ? t(group.nameKey) : group.name
+    };
+  }
+  return null;
+}
+
+function renderTeamProfileLoading(profile) {
+  els.gameDialog.classList.remove("has-winner");
+  els.gameDialog.classList.add("team-profile-dialog");
+  els.gameDialog.querySelector(".eyebrow span[data-i18n]").textContent = t("teamProfile");
+  els.gameDialogTitle.textContent = teamName(profile.team);
+  els.gameDialogContent.innerHTML = `
+    <div class="team-profile-loading">
+      <div class="skeleton"></div>
+      <div class="skeleton"></div>
+      <div class="skeleton"></div>
+    </div>
+  `;
+}
+
+function renderTeamRoster(players) {
+  if (!players.length) return emptyState(t("rosterUnavailable"));
+  return `
+    <div class="team-roster-grid">
+      ${players.map((player) => `
+        <article class="roster-player">
+          ${player.image
+            ? `<img class="roster-player-photo" src="${escapeHtml(player.image)}" alt="" loading="lazy">`
+            : `<span class="roster-player-photo is-empty" aria-hidden="true">#</span>`}
+          <span class="roster-player-copy">
+            <strong>${escapeHtml(player.name)}</strong>
+            <span>${player.number ? `#${escapeHtml(player.number)}` : ""}${player.position ? ` · ${escapeHtml(player.position)}` : ""}${player.detail ? ` · ${escapeHtml(player.detail)}` : ""}</span>
+          </span>
+        </article>
+      `).join("")}
+    </div>
+  `;
+}
+
+function renderTeamUpcomingGames(games, team, leagueId) {
+  if (!games.length) return emptyState(t("noTeamGames"));
+  return `
+    <div class="team-next-games">
+      ${games.map((game) => {
+        const isHome = isSameTeam(game.home, team);
+        const opponent = isHome ? game.away : game.home;
+        return `
+          <article class="team-next-game">
+            <div class="team-next-game-date">
+              <span>${escapeHtml(formatDay(game.date, { weekday: "short", day: "numeric", month: "short" }))}</span>
+              <time>${escapeHtml(game.time || t("noTimeUpcoming"))}</time>
+            </div>
+            ${teamTrigger(opponent, leagueId, "team-next-game-opponent", `<span>${escapeHtml(isHome ? t("homeGame") : t("awayGame"))}</span>`)}
+          </article>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+function renderTeamProfile(profile, results) {
+  const { team, leagueId } = profile;
+  const [rosterResult, scheduleResult, standingResult] = results;
+  let standingHtml;
+  if (standingResult.status === "rejected") {
+    standingHtml = emptyState(t("standingsError"), t("standingsDetail"));
+  } else if (standingResult.value) {
+    const standing = standingResult.value;
+    standingHtml = `
+      <div class="team-rank-card">
+        <span>${escapeHtml(t("leagueRank"))}</span>
+        <strong>#${escapeHtml(standing.rank)}</strong>
+        <span>${escapeHtml(standing.group)}</span>
+      </div>
+    `;
+  } else {
+    standingHtml = emptyState(t("noTeamRank"));
+  }
+  const rosterHtml = rosterResult.status === "rejected"
+    ? emptyState(t("rosterError"), t("rosterUnavailable"))
+    : renderTeamRoster(rosterResult.value);
+  const scheduleHtml = scheduleResult.status === "rejected"
+    ? emptyState(t("teamScheduleError"), t("retrySoon"))
+    : renderTeamUpcomingGames(scheduleResult.value, team, leagueId);
+  const rosterCount = rosterResult.status === "fulfilled" ? rosterResult.value.length : "";
+
+  els.gameDialog.classList.add("team-profile-dialog");
+  els.gameDialog.classList.remove("has-winner");
+  els.gameDialog.querySelector(".eyebrow span[data-i18n]").textContent = t("teamProfile");
+  els.gameDialogTitle.textContent = teamName(team);
+  els.gameDialogContent.innerHTML = `
+    <div class="team-profile">
+      <header class="team-profile-overview">
+        ${teamLogo(team, leagueId, "team-profile-logo")}
+        <div class="team-profile-name">
+          <span>${escapeHtml(localizedLeagueName(LEAGUES[leagueId]))}</span>
+          <strong>${escapeHtml(teamName(team))}</strong>
+        </div>
+        ${standingHtml}
+      </header>
+      <section class="team-profile-section">
+        <h3>${escapeHtml(t("roster"))}<span>${rosterCount}</span></h3>
+        ${rosterHtml}
+      </section>
+      <section class="team-profile-section">
+        <h3>${escapeHtml(t("nextTeamGames"))}</h3>
+        ${scheduleHtml}
+      </section>
+    </div>
+  `;
+}
+
+async function loadTeamProfile(profile, requestId) {
+  const results = await Promise.allSettled([
+    fetchTeamRoster(profile.team, profile.leagueId),
+    fetchTeamSchedule(profile.team, profile.leagueId),
+    fetchStandings(profile.leagueId).then((groups) => findTeamStanding(profile.team, groups))
+  ]);
+  if (requestId !== teamProfileRequestId || activeTeamProfile?.key !== profile.key) return;
+  const sections = ["team roster", "team schedule", "team standings"];
+  results.forEach((result, index) => {
+    if (result.status === "rejected") {
+      console.error(`Failed to load ${sections[index]} for ${teamName(profile.team)}:`, result.reason);
+    }
+  });
+  renderTeamProfile(profile, results);
+}
+
+function showTeamDialog(key) {
+  const profile = teamDetailsByKey.get(key);
+  if (!profile) return;
+  activeGameDetail = null;
+  activeTeamProfile = { ...profile, key };
+  const requestId = ++teamProfileRequestId;
+  renderTeamProfileLoading(activeTeamProfile);
+  if (!els.gameDialog.open) els.gameDialog.showModal();
+  loadTeamProfile(activeTeamProfile, requestId);
+}
+
+function showGameDialog(key) {
+  const details = gameDetailsByKey.get(key);
+  if (!details) return;
+  activeTeamProfile = null;
+  teamProfileRequestId += 1;
+  activeGameDetail = details;
+  renderGameDialog(details.game, details.leagueId);
+  if (!els.gameDialog.open) els.gameDialog.showModal();
+}
+
+function activateGameCard(event) {
+  const teamTrigger = event.target.closest("[data-team-key]");
+  if (teamTrigger && event.currentTarget.contains(teamTrigger)) {
+    showTeamDialog(teamTrigger.dataset.teamKey);
+    return;
+  }
+  const card = event.target.closest("[data-game-key]");
+  if (card && event.currentTarget.contains(card)) showGameDialog(card.dataset.gameKey);
+}
+
+function renderGames(games, date, weekGames = []) {
+  const matching = (weekView ? weekGames : games.filter((game) => game.date === date)).sort(compareGames);
+  if (!matching.length) {
+    els.gamesList.innerHTML = weekView
+      ? emptyState(t("noUpcoming"), t("noUpcomingDetail"))
+      : emptyState(t("noGamesDate"), t("noGamesDateDetail"));
+    return;
+  }
+  els.gamesList.innerHTML = matching.map((game) => gameCard(game, activeLeague)).join("");
+}
+
+function renderUpcoming(games) {
+  els.upcomingCount.textContent = String(games.length);
+  if (!games.length) {
+    els.upcomingList.innerHTML = emptyState(t("noUpcoming"), t("noUpcomingDetail"));
+    return;
+  }
+  els.upcomingList.innerHTML = games.map((game) => upcomingCard(game, activeLeague)).join("");
+}
+
+function renderStandings(groups) {
+  const extraLabel = activeLeague === "nba" ? t("percentage") : t("pointDiff");
+  els.standingsPanel.innerHTML = groups.map((group) => {
+    const groupName = group.nameKey ? t(group.nameKey) : group.name;
+    return `
+    <section class="standings-group" aria-label="${escapeHtml(groupName)}">
+      <header class="standings-group-header">
+        <h3>${escapeHtml(groupName)}</h3>
+        <span>${group.rows.length}</span>
+      </header>
+      <div class="standings-scroll">
+        <table class="standings-table">
+          <thead><tr>
+            <th>${escapeHtml(t("rank"))}</th><th>${escapeHtml(t("team"))}</th>
+            <th>${escapeHtml(t("played"))}</th><th>${escapeHtml(t("wins"))}</th>
+            <th>${escapeHtml(t("losses"))}</th><th>${escapeHtml(extraLabel)}</th>
+          </tr></thead>
+          <tbody>${group.rows.map((row) => `
+            <tr>
+              <td class="standing-rank">${escapeHtml(row.rank)}</td>
+              <td>${teamTrigger(row.team, activeLeague, "standing-team")}</td>
+              <td class="standing-stat">${escapeHtml(row.played)}</td>
+              <td class="standing-stat">${escapeHtml(row.wins)}</td>
+              <td class="standing-stat">${escapeHtml(row.losses)}</td>
+              <td class="standing-stat">${escapeHtml(row.extra)}</td>
+            </tr>
+          `).join("")}</tbody>
+        </table>
+      </div>
+    </section>
+  `;
+  }).join("");
+}
+
+function syncViewMode() {
+  const showGames = !standingsView;
+  const dayActive = showGames && !weekView;
+  const weekActive = showGames && weekView;
+  els.dateToolbar.hidden = !dayActive;
+  els.gamesList.hidden = !showGames;
+  els.loadMoreRow.hidden = !showGames;
+  els.standingsPanel.hidden = showGames;
+  els.scoresTitle.textContent = standingsView ? t("standings") : t("scoresAndGames");
+  els.dayViewButton.classList.toggle("is-active", dayActive);
+  els.dayViewButton.setAttribute("aria-pressed", String(dayActive));
+  els.weekViewButton.classList.toggle("is-active", weekActive);
+  els.weekViewButton.setAttribute("aria-pressed", String(weekActive));
+  els.standingsViewButton.classList.toggle("is-active", standingsView);
+  els.standingsViewButton.setAttribute("aria-pressed", String(standingsView));
+}
+
+function updateLeagueLabels() {
+  const league = LEAGUES[activeLeague];
+  const leagueName = localizedLeagueName(league);
+  els.pageTitle.innerHTML = `${activeLanguage === "he" ? "תוצאות" : "Scores"} <span>${escapeHtml(leagueName)}</span>`;
+  els.description.textContent = activeLanguage === "en" ? league.descriptionEn : league.description;
+  els.heroLeague.textContent = leagueName;
+  const source = activeLanguage === "en" && activeLeague === "israel" ? t("sourceOfficial") : league.source;
+  els.sourceName.textContent = `${t("data")}: ${source}`;
+  els.sourceLink.href = league.sourceUrl;
+  els.officialResults.href = league.sourceUrl;
+  els.todayLabel.textContent = formatFullDate(getIsraelDate());
+  els.upcomingFooter.textContent = `${t("data")}: ${source}`;
+  const isToday = selectedDate === getIsraelDate();
+  els.heroOverline.textContent = isToday ? t("liveOnCourt") : t("selectedDayLabel");
+  els.heroDate.textContent = isToday ? t("todayGames") : formatFullDate(selectedDate);
+  els.heroSummary.textContent = t("leagueSummary");
+}
+
+async function loadView({ force = false } = {}) {
+  const requestId = ++latestRequest;
+  if (force) dataCache.clear();
+  renderLeagueButtons();
+  renderDateStrip();
+  syncViewMode();
+  updateLeagueLabels();
+  setLoading();
+  els.refresh.classList.add("is-loading");
+  try {
+    const dayRequest = fetchLeagueDate(activeLeague, selectedDate)
+      .then((games) => ({ games }))
+      .catch((error) => ({ error }));
+    const upcomingRequest = fetchUpcoming(activeLeague)
+      .then((games) => ({ games }))
+      .catch((error) => ({ error }));
+    const standingsRequest = standingsView
+      ? fetchStandings(activeLeague).then((groups) => ({ groups })).catch((error) => ({ error }))
+      : Promise.resolve(null);
+    const [dayResult, upcomingResult, standingsResult] = await Promise.all([
+      dayRequest,
+      upcomingRequest,
+      standingsRequest
+    ]);
+    if (requestId !== latestRequest) return;
+    if (dayResult.error) {
+      console.error("Failed to load basketball games:", dayResult.error);
+      setError(els.gamesList, t("loadError"), t("checkConnection"));
+    } else {
+      renderGames(dayResult.games, selectedDate, upcomingResult.games || []);
+    }
+    if (upcomingResult.error) {
+      console.error("Failed to load upcoming basketball games:", upcomingResult.error);
+      setError(els.upcomingList, t("scheduleUnavailable"), t("retrySoon"));
+      els.upcomingCount.textContent = "!";
+    } else {
+      renderUpcoming(upcomingResult.games);
+    }
+    if (standingsResult?.error) {
+      console.error("Failed to load league standings:", standingsResult.error);
+      setError(els.standingsPanel, t("standingsError"), t("standingsDetail"));
+    } else if (standingsResult) {
+      renderStandings(standingsResult.groups);
+    }
+    const updatedTime = new Intl.DateTimeFormat(activeLanguage === "he" ? "he-IL" : "en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: ISRAEL_TZ
+    }).format(new Date());
+    els.updated.textContent = `${t("updated")}${updatedTime}`;
+  } catch (error) {
+    if (requestId !== latestRequest) return;
+    console.error("Failed to load basketball games:", error);
+    setError(els.gamesList, t("loadError"), t("checkConnection"));
+    setError(els.upcomingList, t("scheduleUnavailable"), t("retrySoon"));
+    els.upcomingCount.textContent = "!";
+  } finally {
+    if (requestId === latestRequest) els.refresh.classList.remove("is-loading");
+  }
+}
+
+function setLeague(leagueId) {
+  if (!LEAGUES[leagueId] || leagueId === activeLeague) return;
+  activeLeague = leagueId;
+  setLeagueBackgroundLogo(leagueId);
+  loadView();
+}
+
+function showWeekView() {
+  const wasStandings = standingsView;
+  standingsView = false;
+  weekView = wasStandings || !weekView;
+  if (weekView) {
+    selectedDate = getIsraelDate();
+    renderDateStrip();
+    loadView();
+    return;
+  }
+  loadView();
+}
+
+els.leagueList.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-league]");
+  if (button) setLeague(button.dataset.league);
+});
+
+els.dateStrip.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-date]");
+  if (!button) return;
+  selectedDate = button.dataset.date;
+  loadView();
+});
+
+els.refresh.addEventListener("click", () => loadView({ force: true }));
+els.todayButton.addEventListener("click", () => {
+  selectedDate = getIsraelDate();
+  loadView();
+});
+els.previousDay.addEventListener("click", () => {
+  selectedDate = shiftDate(selectedDate, -1);
+  loadView();
+});
+els.nextDay.addEventListener("click", () => {
+  selectedDate = shiftDate(selectedDate, 1);
+  loadView();
+});
+els.dayViewButton.addEventListener("click", () => {
+  if (weekView || standingsView) {
+    weekView = false;
+    standingsView = false;
+    loadView();
+  }
+});
+els.weekViewButton.addEventListener("click", showWeekView);
+els.standingsViewButton.addEventListener("click", () => {
+  standingsView = !standingsView;
+  loadView();
+});
+document.getElementById("language-button").addEventListener("click", () => {
+  setLanguage(activeLanguage === "he" ? "en" : "he");
+});
+for (const gameList of [els.gamesList, els.upcomingList]) {
+  gameList.addEventListener("click", activateGameCard);
+}
+els.standingsPanel.addEventListener("click", (event) => {
+  const teamTrigger = event.target.closest("[data-team-key]");
+  if (teamTrigger && event.currentTarget.contains(teamTrigger)) showTeamDialog(teamTrigger.dataset.teamKey);
+});
+els.gameDialogClose.addEventListener("click", () => els.gameDialog.close());
+els.gameDialog.addEventListener("click", (event) => {
+  if (event.target === els.gameDialog) els.gameDialog.close();
+  const teamTrigger = event.target.closest("[data-team-key]");
+  if (teamTrigger && els.gameDialog.contains(teamTrigger)) showTeamDialog(teamTrigger.dataset.teamKey);
+});
+els.gameDialog.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  els.gameDialog.close();
+});
+els.gameDialog.addEventListener("close", () => {
+  activeGameDetail = null;
+  activeTeamProfile = null;
+  teamProfileRequestId += 1;
+  els.gameDialog.classList.remove("has-winner", "team-profile-dialog");
+});
+
+document.documentElement.lang = activeLanguage;
+document.documentElement.dir = activeLanguage === "he" ? "rtl" : "ltr";
+renderLeagueButtons();
+setLeagueBackgroundLogo(activeLeague);
+setLanguage(activeLanguage);
+refreshTimer = setInterval(() => loadView({ force: true }), 180_000);
