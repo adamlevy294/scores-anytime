@@ -41,6 +41,7 @@ const LEAGUES = {
 
 const ISRAEL_GAMES_URL = "https://basket.co.il/pbp/json/games_all.json";
 const ISRAEL_PROXY_URL = "https://r.jina.ai/https://basket.co.il/pbp/json/games_all.json";
+const ISRAEL_LIVE_STATS_PROXY_URL = "https://r.jina.ai/https://basket.co.il/livestats/data/game-";
 const EUROLEAGUE_GAMES_URL = "https://feeds.incrowdsports.com/provider/euroleague-feeds/v2/competitions/E/seasons/E2026/games?limit=500&teamCode=&phaseTypeCode=RS";
 const EURO_ROSTER_URL = "https://feeds.incrowdsports.com/provider/euroleague-feeds/v2/competitions/E/players?limit=500&seasonCode=E2026";
 const ESPN_TEAM_API_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams";
@@ -126,6 +127,7 @@ const els = {
   standingsViewButton: document.getElementById("standings-view-button"),
   nbaStandingsToggle: document.getElementById("nba-standings-toggle"),
   combinedStandingsButton: document.getElementById("combined-standings-button"),
+  divisionStandingsButton: document.getElementById("division-standings-button"),
   conferenceStandingsButton: document.getElementById("conference-standings-button"),
   dateToolbar: document.getElementById("date-toolbar"),
   standingsPanel: document.getElementById("standings-panel"),
@@ -158,7 +160,11 @@ const TEXT = {
     schedule: "לוח המשחקים", heroCaption: "המשחק מתחיל כששריקת הפתיחה נשמעת.",
     scoresAndGames: "תוצאות ומשחקים", byDay: "לפי יום", upcomingGames: "המשחקים הבאים",
     standings: "דירוג", rank: "מקום", team: "קבוצה", played: "משחקים", wins: "ניצחונות",
-    combinedStandings: "דירוג משולב", conferenceStandings: "לפי אזור", nbaOverall: "דירוג NBA משולב",
+    combinedStandings: "דירוג משולב", conferenceStandings: "לפי אזור", divisionStandings: "לפי חטיבה",
+    nbaOverall: "דירוג NBA משולב",
+    atlanticDivision: "החטיבה האטלנטית", centralDivision: "החטיבה המרכזית",
+    southeastDivision: "החטיבה הדרום־מזרחית", northwestDivision: "החטיבה הצפון־מערבית",
+    pacificDivision: "החטיבה הפסיפית", southwestDivision: "החטיבה הדרום־מערבית",
     losses: "הפסדים", percentage: "אחוז", pointDiff: "הפרש", eastern: "המזרח",
     western: "המערב", regularSeason: "עונה סדירה", israelLeague: "ליגת Winner סל",
     gameDetails: "פרטי המשחק", teamProfile: "פרופיל קבוצה", closeDetails: "סגירת פרטים", winner: "המנצחת",
@@ -201,7 +207,11 @@ const TEXT = {
     schedule: "SCHEDULE", heroCaption: "The game starts when the opening whistle blows.",
     scoresAndGames: "Scores & games", byDay: "By day", upcomingGames: "Upcoming games",
     standings: "Standings", rank: "Rank", team: "Team", played: "GP", wins: "W",
-    combinedStandings: "Combined", conferenceStandings: "By conference", nbaOverall: "Combined NBA standings",
+    combinedStandings: "Combined", conferenceStandings: "By conference", divisionStandings: "By division",
+    nbaOverall: "Combined NBA standings",
+    atlanticDivision: "Atlantic Division", centralDivision: "Central Division",
+    southeastDivision: "Southeast Division", northwestDivision: "Northwest Division",
+    pacificDivision: "Pacific Division", southwestDivision: "Southwest Division",
     losses: "L", percentage: "PCT", pointDiff: "+/-", eastern: "Eastern Conference",
     western: "Western Conference", regularSeason: "Regular Season", israelLeague: "Winner League",
     gameDetails: "Game details", teamProfile: "Team profile", closeDetails: "Close details", winner: "Winner",
@@ -494,11 +504,13 @@ function normalizeIsraelGame(game) {
   const homeScore = Number(game.score_team1);
   const awayScore = Number(game.score_team2);
   const isLive = Number(game.isLive) === 0;
+  const liveStatsId = game.pbp_link?.match(/[?&]game_id=(\d+)/)?.[1] || "";
   const hasRecordedScore = Number.isFinite(homeScore) && Number.isFinite(awayScore)
     && (homeScore > 0 || awayScore > 0);
   const hasScore = isLive || hasRecordedScore;
   const isFinal = !isLive && hasRecordedScore;
   return {
+    liveStatsId,
     date,
     time: game.game_time || "",
     status: isLive ? "live" : isFinal ? "final" : "scheduled",
@@ -581,13 +593,21 @@ function statValue(entry, name) {
   return entry.stats?.find((stat) => stat.name === name)?.value;
 }
 
-async function fetchNbaStandings() {
-  const data = await fetchJson(STANDINGS_URLS.nba);
+async function fetchNbaStandings(url = STANDINGS_URLS.nba, isDivision = false) {
+  const data = await fetchJson(url);
   if (!Array.isArray(data.children)) throw new Error("פורמט דירוג NBA לא צפוי");
-  return data.children.map((conference) => ({
-    name: conference.name,
-    nameKey: conference.name === "Eastern Conference" ? "eastern" : "western",
-    rows: (conference.standings?.entries || []).map((entry) => {
+  const groupNameKeys = {
+    "Eastern Conference": "eastern",
+    "Western Conference": "western",
+    Atlantic: "atlanticDivision",
+    Central: "centralDivision",
+    Southeast: "southeastDivision",
+    Northwest: "northwestDivision",
+    Pacific: "pacificDivision",
+    Southwest: "southwestDivision"
+  };
+  return data.children.map((group) => {
+    const rows = (group.standings?.entries || []).map((entry) => {
       const wins = Number(statValue(entry, "wins"));
       const losses = Number(statValue(entry, "losses"));
       const percent = Number(statValue(entry, "winPercent"));
@@ -604,10 +624,33 @@ async function fetchNbaStandings() {
         wins,
         losses,
         winPercent: Number.isFinite(percent) ? percent : 0,
+        divisionWinPercent: Number(statValue(entry, "divisionWinPercent")) || 0,
         extra: Number.isFinite(percent) ? percent.toFixed(3).replace(/^0/, "") : "—"
       };
-    }).sort((a, b) => Number(a.rank) - Number(b.rank))
-  })).filter((group) => group.rows.length);
+    });
+    if (isDivision) {
+      rows.sort((a, b) =>
+        b.winPercent - a.winPercent
+        || b.divisionWinPercent - a.divisionWinPercent
+        || b.wins - a.wins
+        || a.team.name.localeCompare(b.team.name)
+      );
+      rows.forEach((row, index) => {
+        row.rank = index + 1;
+      });
+    } else {
+      rows.sort((a, b) => Number(a.rank) - Number(b.rank));
+    }
+    return { name: group.name, nameKey: groupNameKeys[group.name], rows };
+  }).filter((group) => group.rows.length);
+}
+
+async function fetchNbaDivisionStandings() {
+  const [eastern, western] = await Promise.all([
+    fetchNbaStandings(`${STANDINGS_URLS.nba}&group=5`, true),
+    fetchNbaStandings(`${STANDINGS_URLS.nba}&group=6`, true)
+  ]);
+  return [...eastern, ...western];
 }
 
 async function fetchEuroleagueStandings() {
@@ -687,14 +730,16 @@ async function fetchIsraelStandings() {
 }
 
 function fetchStandings(leagueId) {
-  const key = `${leagueId}:standings`;
+  const isNbaDivisionView = leagueId === "nba" && nbaStandingsMode === "division";
+  const key = isNbaDivisionView ? "nba:division-standings" : `${leagueId}:standings`;
   if (!dataCache.has(key)) {
     const loaders = {
       nba: fetchNbaStandings,
       euroleague: fetchEuroleagueStandings,
       israel: fetchIsraelStandings
     };
-    const request = loaders[leagueId]().catch((error) => {
+    const loader = isNbaDivisionView ? fetchNbaDivisionStandings : loaders[leagueId];
+    const request = loader().catch((error) => {
       dataCache.delete(key);
       throw error;
     });
@@ -838,7 +883,9 @@ function fetchTeamSchedule(team, leagueId) {
 async function fetchIsraelGames() {
   try {
     const data = await fetchJson(ISRAEL_GAMES_URL);
-    if (Array.isArray(data?.[0]?.games)) return data[0].games.map(normalizeIsraelGame).filter(Boolean);
+    if (Array.isArray(data?.[0]?.games)) {
+      return enrichIsraeliLiveGames(data[0].games.map(normalizeIsraelGame).filter(Boolean));
+    }
     throw new Error("פורמט נתונים לא צפוי");
   } catch (directError) {
     let response;
@@ -852,7 +899,7 @@ async function fetchIsraelGames() {
     const marker = text.indexOf("Markdown Content:");
     const start = text.indexOf("[", marker >= 0 ? marker : 0);
     if (start < 0) throw new Error("לא ניתן לקרוא את נתוני הליגה הישראלית");
-    const jsonText = extractJsonArray(text, start);
+    const jsonText = extractJsonContainer(text, start);
     let data;
     try {
       data = JSON.parse(jsonText);
@@ -860,8 +907,64 @@ async function fetchIsraelGames() {
       throw new Error("נתוני הליגה הישראלית התקבלו בפורמט לא תקין");
     }
     if (!Array.isArray(data?.[0]?.games)) throw new Error("נתוני המשחקים של הליגה הישראלית אינם זמינים");
-    return data[0].games.map(normalizeIsraelGame).filter(Boolean);
+    return enrichIsraeliLiveGames(data[0].games.map(normalizeIsraelGame).filter(Boolean));
   }
+}
+
+async function enrichIsraeliLiveGames(games) {
+  const liveGames = games.filter((game) => game.status === "live" && game.liveStatsId);
+  await Promise.all(liveGames.map(async (game) => {
+    try {
+      const liveData = await fetchIsraeliLiveStats(game.liveStatsId);
+      const gameInfo = liveData.gameInfo;
+      const actions = Array.isArray(liveData.actions)
+        ? liveData.actions
+        : liveData.actions?.actions || [];
+      const latestScore = actions.slice().reverse()
+        .map((action) => String(action.score || "").match(/^(\d+)\s*-\s*(\d+)$/))
+        .find(Boolean);
+      const homeScore = latestScore
+        ? Number(latestScore[1])
+        : Number(gameInfo.homeTeam?.Score);
+      const awayScore = latestScore
+        ? Number(latestScore[2])
+        : Number(gameInfo.awayTeam?.Score);
+      const gameFinished = gameInfo.gameFinished === true
+        || gameInfo.gameFinished === 1
+        || gameInfo.gameFinished === "true";
+      const hasStarted = gameFinished || Number(gameInfo.currentQuarter) >= 1;
+
+      game.status = gameFinished ? "final" : hasStarted ? "live" : "scheduled";
+      game.statusText = gameFinished ? "הסתיים" : hasStarted ? "בשידור" : "";
+      game.home.score = hasStarted && Number.isFinite(homeScore) ? String(homeScore) : "";
+      game.away.score = hasStarted && Number.isFinite(awayScore) ? String(awayScore) : "";
+      game.homeWinner = gameFinished && homeScore > awayScore;
+      game.awayWinner = gameFinished && awayScore > homeScore;
+    } catch (error) {
+      console.error(`Failed to load Israeli live score for game ${game.liveStatsId}:`, error);
+    }
+  }));
+  return games;
+}
+
+async function fetchIsraeliLiveStats(gameId) {
+  const bucket = Math.floor(Date.now() / 10_000);
+  const response = await fetch(`${ISRAEL_LIVE_STATS_PROXY_URL}${gameId}.json?w=${bucket}`, {
+    cache: "no-store"
+  });
+  if (!response.ok) throw new Error(`שגיאת שרת (${response.status})`);
+  const text = await response.text();
+  const marker = text.indexOf("Markdown Content:");
+  const start = text.indexOf("{", marker >= 0 ? marker : 0);
+  if (start < 0) throw new Error("לא ניתן לקרוא את נתוני המשחק החי");
+  let liveData;
+  try {
+    liveData = JSON.parse(extractJsonContainer(text, start));
+  } catch {
+    throw new Error("נתוני המשחק החי התקבלו בפורמט לא תקין");
+  }
+  if (!liveData?.gameInfo) throw new Error("נתוני המשחק החי אינם זמינים");
+  return liveData;
 }
 
 function fetchAllIsraelGames() {
@@ -891,7 +994,10 @@ function fetchAllEuroleagueGames() {
   return dataCache.get(key);
 }
 
-function extractJsonArray(text, start) {
+function extractJsonContainer(text, start) {
+  const opening = text[start];
+  const closing = opening === "[" ? "]" : opening === "{" ? "}" : "";
+  if (!closing) throw new Error("נתוני JSON לא תקינים");
   let depth = 0;
   let inString = false;
   let escaped = false;
@@ -904,10 +1010,10 @@ function extractJsonArray(text, start) {
       continue;
     }
     if (char === '"') inString = true;
-    else if (char === "[") depth += 1;
-    else if (char === "]" && --depth === 0) return text.slice(start, index + 1);
+    else if (char === opening) depth += 1;
+    else if (char === closing && --depth === 0) return text.slice(start, index + 1);
   }
-  throw new Error("נתוני המשחקים חלקיים");
+  throw new Error("נתוני המשחק חלקיים");
 }
 
 async function fetchLeagueDate(leagueId, date) {
@@ -1464,6 +1570,8 @@ function syncViewMode() {
   els.nbaStandingsToggle.hidden = !(standingsView && activeLeague === "nba");
   els.combinedStandingsButton.classList.toggle("is-active", nbaStandingsMode === "combined");
   els.combinedStandingsButton.setAttribute("aria-pressed", String(nbaStandingsMode === "combined"));
+  els.divisionStandingsButton.classList.toggle("is-active", nbaStandingsMode === "division");
+  els.divisionStandingsButton.setAttribute("aria-pressed", String(nbaStandingsMode === "division"));
   els.conferenceStandingsButton.classList.toggle("is-active", nbaStandingsMode === "conference");
   els.conferenceStandingsButton.setAttribute("aria-pressed", String(nbaStandingsMode === "conference"));
   els.scoresTitle.textContent = standingsView ? t("standings") : t("scoresAndGames");
@@ -1674,6 +1782,11 @@ els.standingsViewButton.addEventListener("click", () => {
 els.combinedStandingsButton.addEventListener("click", () => {
   if (nbaStandingsMode === "combined") return;
   nbaStandingsMode = "combined";
+  if (standingsView && activeLeague === "nba") loadView();
+});
+els.divisionStandingsButton.addEventListener("click", () => {
+  if (nbaStandingsMode === "division") return;
+  nbaStandingsMode = "division";
   if (standingsView && activeLeague === "nba") loadView();
 });
 els.conferenceStandingsButton.addEventListener("click", () => {
