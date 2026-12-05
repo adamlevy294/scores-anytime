@@ -88,8 +88,8 @@ a { color: inherit; text-decoration: none; }
 .footer-brand { color: #a0a598; }
 .topbar-right { display: flex; align-items: center; gap: 24px; color: #b7bbb1; font-size: 12px; }
 .install-button {
-  display: inline-flex; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid #34392f;
-  border-radius: 6px; background: #191c18; color: var(--accent); font-size: 10px; font-weight: 700;
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid #34392f;
+  border-radius: 6px; background: #191c18; color: var(--accent); font-size: 12px; font-weight: 700;
   white-space: nowrap; cursor: pointer; transition: border-color .18s ease, background .18s ease;
 }
 .install-button:hover, .install-button.is-installable { border-color: #657147; background: #22271e; }

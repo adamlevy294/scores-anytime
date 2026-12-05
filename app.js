@@ -127,7 +127,7 @@ const TEXT = {
   he: {
     liveUpdates: "עדכונים חיים", myLeagues: "הליגות שלי", noteTitle: "כל המשחקים,<br>במקום אחד.",
     installApp: "התקנת האפליקציה", installHelpTitle: "התקנת ScoresAnyTime",
-    installHelpInstructions: "ב-Chrome או ב-Edge: פתחו את תפריט הדפדפן ובחרו \"התקנת האפליקציה\". ב-iPhone או ב-iPad: לחצו על שיתוף ואז \"הוספה למסך הבית\".",
+    installHelpInstructions: "במחשב, פתחו את האתר ב-Chrome או ב-Edge. ב-Chrome: לחצו על סמל ההתקנה בקצה שורת הכתובת, או על ⋮ > שמירה ושיתוף > התקנת הדף כאפליקציה. ב-Edge: לחצו על ⋯ > אפליקציות > התקן אתר זה כאפליקציה. אם האפשרות לא מופיעה, רעננו את האתר ונסו לפתוח אותו ישירות ב-Chrome או ב-Edge. ב-iPhone או ב-iPad: לחצו על שיתוף ואז \"הוספה למסך הבית\".",
     noteCaption: "תוצאות ולוח משחקים", season: "עונת 2026/27", refresh: "רענון",
     schedule: "לוח המשחקים", heroCaption: "המשחק מתחיל כששריקת הפתיחה נשמעת.",
     scoresAndGames: "תוצאות ומשחקים", byDay: "לפי יום", upcomingGames: "המשחקים הבאים",
@@ -161,7 +161,7 @@ const TEXT = {
   en: {
     liveUpdates: "Live updates", myLeagues: "MY LEAGUES", noteTitle: "Every game,<br>in one place.",
     installApp: "Install app", installHelpTitle: "Install ScoresAnyTime",
-    installHelpInstructions: "In Chrome or Edge: open the browser menu and choose “Install app.” On iPhone or iPad: tap Share, then “Add to Home Screen.”",
+    installHelpInstructions: "On a computer, open the site in Chrome or Edge. In Chrome, click the install icon at the end of the address bar, or ⋮ > Save and share > Install page as app. In Edge, choose ⋯ > Apps > Install this site as an app. If you don't see the option, refresh the site and open it directly in Chrome or Edge. On iPhone or iPad, tap Share, then “Add to Home Screen.”",
     noteCaption: "Scores & schedules", season: "2026/27 SEASON", refresh: "Refresh",
     schedule: "SCHEDULE", heroCaption: "The game starts when the opening whistle blows.",
     scoresAndGames: "Scores & games", byDay: "By day", upcomingGames: "Upcoming games",
