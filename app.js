@@ -85,6 +85,7 @@ let activeLanguage = localStorage.getItem("scoresAnyTimeLanguage") === "en" ? "e
 let selectedDate = getIsraelDate();
 let weekView = false;
 let standingsView = false;
+let nbaStandingsMode = "conference";
 let activeGameDetail = null;
 let activeTeamProfile = null;
 let teamProfileRequestId = 0;
@@ -117,6 +118,9 @@ const els = {
   dayViewButton: document.getElementById("day-view-button"),
   weekViewButton: document.getElementById("week-view-button"),
   standingsViewButton: document.getElementById("standings-view-button"),
+  nbaStandingsToggle: document.getElementById("nba-standings-toggle"),
+  combinedStandingsButton: document.getElementById("combined-standings-button"),
+  conferenceStandingsButton: document.getElementById("conference-standings-button"),
   dateToolbar: document.getElementById("date-toolbar"),
   standingsPanel: document.getElementById("standings-panel"),
   scoresTitle: document.getElementById("scores-title"),
@@ -147,6 +151,7 @@ const TEXT = {
     schedule: "לוח המשחקים", heroCaption: "המשחק מתחיל כששריקת הפתיחה נשמעת.",
     scoresAndGames: "תוצאות ומשחקים", byDay: "לפי יום", upcomingGames: "המשחקים הבאים",
     standings: "דירוג", rank: "מקום", team: "קבוצה", played: "משחקים", wins: "ניצחונות",
+    combinedStandings: "דירוג משולב", conferenceStandings: "לפי אזור", nbaOverall: "דירוג NBA משולב",
     losses: "הפסדים", percentage: "אחוז", pointDiff: "הפרש", eastern: "המזרח",
     western: "המערב", regularSeason: "עונה סדירה", israelLeague: "ליגת Winner סל",
     gameDetails: "פרטי המשחק", teamProfile: "פרופיל קבוצה", closeDetails: "סגירת פרטים", winner: "המנצחת",
@@ -187,6 +192,7 @@ const TEXT = {
     schedule: "SCHEDULE", heroCaption: "The game starts when the opening whistle blows.",
     scoresAndGames: "Scores & games", byDay: "By day", upcomingGames: "Upcoming games",
     standings: "Standings", rank: "Rank", team: "Team", played: "GP", wins: "W",
+    combinedStandings: "Combined", conferenceStandings: "By conference", nbaOverall: "Combined NBA standings",
     losses: "L", percentage: "PCT", pointDiff: "+/-", eastern: "Eastern Conference",
     western: "Western Conference", regularSeason: "Regular Season", israelLeague: "Winner League",
     gameDetails: "Game details", teamProfile: "Team profile", closeDetails: "Close details", winner: "Winner",
@@ -248,6 +254,7 @@ function setLanguage(language) {
   els.refresh.setAttribute("aria-label", language === "he" ? "רענון תוצאות" : "Refresh scores");
   document.querySelector(".view-toggle").setAttribute("aria-label", language === "he" ? "בחירת תצוגה" : "Choose a view");
   els.standingsViewButton.setAttribute("aria-label", language === "he" ? "הצגת דירוג הליגה" : "Show league standings");
+  els.nbaStandingsToggle.setAttribute("aria-label", language === "he" ? "תצוגת דירוג NBA" : "NBA standings view");
   els.gameDialogClose.setAttribute("aria-label", t("closeDetails"));
   els.previousDay.setAttribute("aria-label", language === "he" ? "יום קודם" : "Previous day");
   els.nextDay.setAttribute("aria-label", language === "he" ? "יום הבא" : "Next day");
@@ -577,6 +584,7 @@ async function fetchNbaStandings() {
         played: wins + losses,
         wins,
         losses,
+        winPercent: Number.isFinite(percent) ? percent : 0,
         extra: Number.isFinite(percent) ? percent.toFixed(3).replace(/^0/, "") : "—"
       };
     }).sort((a, b) => Number(a.rank) - Number(b.rank))
@@ -1381,7 +1389,15 @@ function renderUpcoming(games) {
 
 function renderStandings(groups) {
   const extraLabel = activeLeague === "nba" ? t("percentage") : t("pointDiff");
-  els.standingsPanel.innerHTML = groups.map((group) => {
+  const displayGroups = activeLeague === "nba" && nbaStandingsMode === "combined"
+    ? [{
+      nameKey: "nbaOverall",
+      rows: groups.flatMap((group) => group.rows)
+        .sort((a, b) => b.winPercent - a.winPercent || b.wins - a.wins || a.team.name.localeCompare(b.team.name))
+        .map((row, index) => ({ ...row, rank: index + 1 }))
+    }]
+    : groups;
+  els.standingsPanel.innerHTML = displayGroups.map((group) => {
     const groupName = group.nameKey ? t(group.nameKey) : group.name;
     return `
     <section class="standings-group" aria-label="${escapeHtml(groupName)}">
@@ -1421,6 +1437,11 @@ function syncViewMode() {
   els.gamesList.hidden = !showGames;
   els.loadMoreRow.hidden = !showGames;
   els.standingsPanel.hidden = showGames;
+  els.nbaStandingsToggle.hidden = !(standingsView && activeLeague === "nba");
+  els.combinedStandingsButton.classList.toggle("is-active", nbaStandingsMode === "combined");
+  els.combinedStandingsButton.setAttribute("aria-pressed", String(nbaStandingsMode === "combined"));
+  els.conferenceStandingsButton.classList.toggle("is-active", nbaStandingsMode === "conference");
+  els.conferenceStandingsButton.setAttribute("aria-pressed", String(nbaStandingsMode === "conference"));
   els.scoresTitle.textContent = standingsView ? t("standings") : t("scoresAndGames");
   els.dayViewButton.classList.toggle("is-active", dayActive);
   els.dayViewButton.setAttribute("aria-pressed", String(dayActive));
@@ -1580,6 +1601,16 @@ els.weekViewButton.addEventListener("click", showWeekView);
 els.standingsViewButton.addEventListener("click", () => {
   standingsView = !standingsView;
   loadView();
+});
+els.combinedStandingsButton.addEventListener("click", () => {
+  if (nbaStandingsMode === "combined") return;
+  nbaStandingsMode = "combined";
+  if (standingsView && activeLeague === "nba") loadView();
+});
+els.conferenceStandingsButton.addEventListener("click", () => {
+  if (nbaStandingsMode === "conference") return;
+  nbaStandingsMode = "conference";
+  if (standingsView && activeLeague === "nba") loadView();
 });
 document.getElementById("language-button").addEventListener("click", () => {
   setLanguage(activeLanguage === "he" ? "en" : "he");

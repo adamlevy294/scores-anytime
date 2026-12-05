@@ -15,8 +15,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=5a56705">
-  <script src="app.js?v=5a56705" defer></script>
+  <link rel="stylesheet" href="styles.css?v=5a56706">
+  <script src="app.js?v=5a56706" defer></script>
 </head>
 <body>
   <div class="league-logo-backdrop" aria-hidden="true">
@@ -150,6 +150,14 @@
               <button class="view-button" id="week-view-button" type="button" aria-pressed="false" data-i18n="upcomingGames">המשחקים הבאים</button>
               <button class="view-button" id="standings-view-button" type="button" aria-pressed="false" data-i18n="standings">דירוג</button>
             </div>
+          </div>
+
+          <div class="view-toggle nba-standings-toggle" id="nba-standings-toggle" role="group"
+            aria-label="תצוגת דירוג NBA" hidden>
+            <button class="view-button" id="combined-standings-button" type="button" aria-pressed="false"
+              data-i18n="combinedStandings">דירוג משולב</button>
+            <button class="view-button is-active" id="conference-standings-button" type="button" aria-pressed="true"
+              data-i18n="conferenceStandings">לפי אזור</button>
           </div>
 
           <div class="date-toolbar" id="date-toolbar">

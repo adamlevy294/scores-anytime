@@ -255,6 +255,8 @@ h1 span { color: var(--accent); }
 .section-icon { color: var(--accent); font-size: 14px; transform: rotate(180deg); }
 .section-header h2 { margin: 0; font-size: 16px; font-weight: 800; }
 .view-toggle { display: flex; gap: 4px; padding: 3px; border: 1px solid #292d27; background: #151714; border-radius: 7px; }
+.nba-standings-toggle { width: fit-content; margin: 12px 0; }
+.nba-standings-toggle[hidden] { display: none; }
 .view-button { border: 0; border-radius: 5px; background: transparent; color: #858b80; padding: 5px 9px; cursor: pointer; font-size: 10px; white-space: nowrap; }
 .view-button.is-active { background: #2a3023; color: var(--accent); }
 .date-toolbar { display: flex; align-items: center; gap: 7px; margin: 15px 0 13px; }
