@@ -182,7 +182,7 @@ const TEXT = {
     live: "בשידור", final: "הסתיים", notStarted: "טרם החל", noTime: "שעה טרם נקבעה",
     noTimeUpcoming: "שעה לא נקבעה", vs: "נגד", data: "נתונים", updated: "עודכן ב־",
     loadError: "לא הצלחנו לטעון את המשחקים", checkConnection: "בדקו את החיבור ונסו שוב.",
-    liveRefreshError: "עדכון התוצאות נכשל · נסו לרענן",
+    liveRefreshError: "העדכון נכשל · נסו לרענן",
     scheduleUnavailable: "לוח המשחקים לא זמין", retrySoon: "נסו לרענן בעוד רגע.",
     switchLanguage: "Switch language", sourceOfficial: "מנהלת הליגה"
   },
@@ -225,7 +225,7 @@ const TEXT = {
     live: "LIVE", final: "Final", notStarted: "Not started", noTime: "Time TBD",
     noTimeUpcoming: "Time TBD", vs: "vs", data: "Data", updated: "Updated ",
     loadError: "Couldn't load the games", checkConnection: "Check your connection and try again.",
-    liveRefreshError: "Score refresh failed · try refreshing",
+    liveRefreshError: "Update failed · try refreshing",
     scheduleUnavailable: "Schedule unavailable", retrySoon: "Please refresh in a moment.",
     switchLanguage: "החלפת שפה", sourceOfficial: "Israeli Basketball Premier League"
   }
