@@ -15,8 +15,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=5a56706">
-  <script src="app.js?v=5a56706" defer></script>
+  <link rel="stylesheet" href="styles.css?v=5a56707">
+  <script src="app.js?v=5a56707" defer></script>
 </head>
 <body>
   <div class="league-logo-backdrop" aria-hidden="true">
@@ -78,19 +78,24 @@
         <div class="sidebar-label" data-i18n="myLeagues">הליגות שלי</div>
         <nav class="league-list" id="league-list"></nav>
         <section class="team-tools" id="team-tools" aria-labelledby="team-tools-title">
-          <h2 id="team-tools-title" data-i18n="findTeams">חיפוש ומעקב קבוצות</h2>
-          <label class="team-search-label" for="team-search" data-i18n="searchTeams">חיפוש קבוצה</label>
-          <input id="team-search" class="team-search-input" type="search" autocomplete="off"
-            placeholder="הקלידו שם קבוצה" data-i18n-placeholder="teamSearchPlaceholder">
-          <label class="team-search-label" for="team-search-league" data-i18n="searchLeague">ליגה</label>
-          <select id="team-search-league" class="team-search-select">
-            <option value="all" data-i18n="allLeagues">כל הליגות</option>
-            <option value="nba">NBA</option>
-            <option value="euroleague" data-i18n="euroleague">יורוליג</option>
-            <option value="israel" data-i18n="israel">ליגה ישראלית</option>
-          </select>
-          <div class="team-search-results" id="team-search-results" aria-live="polite"></div>
-          <h3 class="followed-teams-heading" data-i18n="followedTeams">הקבוצות שלי</h3>
+          <div class="team-tools-header">
+            <h2 id="team-tools-title" data-i18n="followedTeams">הקבוצות שלי</h2>
+            <div class="team-tools-actions">
+              <button class="team-tool-icon" id="team-search-open" type="button" aria-label="חיפוש קבוצות"
+                title="חיפוש קבוצות" data-open-team-search>
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.8"/>
+                  <path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+              </button>
+              <button class="team-tool-icon" id="team-add-open" type="button" aria-label="הוספת קבוצה למעקב"
+                title="הוספת קבוצה למעקב" data-open-team-search>
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+              </button>
+            </div>
+          </div>
           <div class="followed-team-list" id="followed-team-list" aria-live="polite"></div>
         </section>
         <div class="sidebar-note">
@@ -194,6 +199,22 @@
       <p class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="gameDetails">פרטי המשחק</span></p>
       <h2 id="game-dialog-title"></h2>
       <div id="game-dialog-content"></div>
+    </dialog>
+    <dialog class="game-dialog team-search-dialog" id="team-search-dialog" aria-labelledby="team-search-dialog-title">
+      <button class="game-dialog-close" id="team-search-close" type="button" aria-label="סגירה">×</button>
+      <p class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="findTeams">חיפוש קבוצות</span></p>
+      <h2 id="team-search-dialog-title" data-i18n="findTeams">חיפוש ומעקב קבוצות</h2>
+      <label class="team-search-label" for="team-search" data-i18n="searchTeams">חיפוש קבוצה</label>
+      <input id="team-search" class="team-search-input" type="search" autocomplete="off"
+        placeholder="הקלידו שם קבוצה" data-i18n-placeholder="teamSearchPlaceholder">
+      <label class="team-search-label" for="team-search-league" data-i18n="searchLeague">ליגה</label>
+      <select id="team-search-league" class="team-search-select">
+        <option value="all" data-i18n="allLeagues">כל הליגות</option>
+        <option value="nba">NBA</option>
+        <option value="euroleague" data-i18n="euroleague">יורוליג</option>
+        <option value="israel" data-i18n="israel">ליגה ישראלית</option>
+      </select>
+      <div class="team-search-results" id="team-search-results" aria-live="polite"></div>
     </dialog>
     <dialog class="install-help-dialog" id="install-help-dialog" aria-labelledby="install-help-title">
       <button class="game-dialog-close" id="install-help-close" type="button" aria-label="Close">×</button>

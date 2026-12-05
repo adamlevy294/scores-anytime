@@ -121,9 +121,17 @@ a { color: inherit; text-decoration: none; }
 .league-button:hover { color: var(--text); background: rgba(255,255,255,.035); }
 .league-button.is-active { color: var(--text); background: #22271e; border-color: #343c27; box-shadow: inset -2px 0 var(--accent); }
 [dir="ltr"] .league-button.is-active { box-shadow: inset 2px 0 var(--accent); }
-.team-tools { display: grid; gap: 8px; margin: 24px 0 18px; padding: 14px 10px; border: 1px solid #292e27; border-radius: 9px; background: rgba(20,23,19,.78); }
-.team-tools h2, .followed-teams-heading { margin: 0; color: #e3e6dc; font-size: 12px; font-weight: 700; }
-.team-tools h2 { margin-bottom: 2px; }
+.team-tools { display: grid; gap: 10px; margin: 24px 0 18px; }
+.team-tools-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.team-tools h2 { margin: 0; color: #e3e6dc; font-size: 12px; font-weight: 700; }
+.team-tools-actions { display: flex; align-items: center; gap: 3px; }
+.team-tool-icon {
+  width: 34px; height: 34px; display: grid; place-items: center; padding: 6px; border: 0;
+  border-radius: 50%; background: transparent; color: #a4aa98; cursor: pointer;
+  transition: color .18s ease, background .18s ease;
+}
+.team-tool-icon svg { width: 20px; height: 20px; }
+.team-tool-icon:hover { background: rgba(215,243,106,.1); color: var(--accent); }
 .team-search-label { color: #92988d; font-size: 10px; }
 .team-search-input, .team-search-select {
   width: 100%; min-width: 0; padding: 8px 9px; border: 1px solid #34392f; border-radius: 6px;
@@ -134,6 +142,8 @@ a { color: inherit; text-decoration: none; }
 .team-search-results, .followed-team-list {
   display: grid; gap: 6px; max-height: 220px; overflow-y: auto; overscroll-behavior: contain;
 }
+.team-search-dialog { max-height: min(86vh, 760px); overflow-y: auto; }
+.team-search-dialog .team-search-results { max-height: min(44vh, 420px); margin-top: 12px; }
 .team-search-results:empty, .followed-team-list:empty { display: none; }
 .team-search-result, .followed-team {
   min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px;

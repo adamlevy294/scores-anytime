@@ -95,6 +95,10 @@ let deferredInstallPrompt = null;
 
 const els = {
   leagueList: document.getElementById("league-list"),
+  teamSearchDialog: document.getElementById("team-search-dialog"),
+  teamSearchOpen: document.getElementById("team-search-open"),
+  teamAddOpen: document.getElementById("team-add-open"),
+  teamSearchClose: document.getElementById("team-search-close"),
   teamSearch: document.getElementById("team-search"),
   teamSearchLeague: document.getElementById("team-search-league"),
   teamSearchResults: document.getElementById("team-search-results"),
@@ -140,6 +144,7 @@ const TEXT = {
   he: {
     liveUpdates: "עדכונים חיים", myLeagues: "הליגות שלי", noteTitle: "כל המשחקים,<br>במקום אחד.",
     findTeams: "חיפוש ומעקב קבוצות", searchTeams: "חיפוש קבוצה", searchLeague: "ליגה",
+    addTeam: "הוספת קבוצה למעקב",
     teamSearchPlaceholder: "הקלידו שם קבוצה", allLeagues: "כל הליגות", followedTeams: "הקבוצות שלי",
     followTeam: "מעקב", unfollowTeam: "הפסקת מעקב", noTeamMatches: "לא נמצאו קבוצות",
     teamSearchPrompt: "הקלידו שם כדי לחפש קבוצות", loadingTeams: "מחפשים קבוצות…",
@@ -181,6 +186,7 @@ const TEXT = {
   en: {
     liveUpdates: "Live updates", myLeagues: "MY LEAGUES", noteTitle: "Every game,<br>in one place.",
     findTeams: "Find & follow teams", searchTeams: "Search teams", searchLeague: "League",
+    addTeam: "Add a team to following",
     teamSearchPlaceholder: "Type a team name", allLeagues: "All leagues", followedTeams: "Following",
     followTeam: "Follow", unfollowTeam: "Unfollow", noTeamMatches: "No teams found",
     teamSearchPrompt: "Type a name to search for teams", loadingTeams: "Searching teams…",
@@ -248,6 +254,11 @@ function setLanguage(language) {
   document.getElementById("language-button").setAttribute("aria-label", t("switchLanguage"));
   document.getElementById("install-button").setAttribute("aria-label", t("installApp"));
   document.getElementById("install-help-close").setAttribute("aria-label", t("closeDetails"));
+  els.teamSearchOpen.setAttribute("aria-label", t("searchTeams"));
+  els.teamSearchOpen.title = t("searchTeams");
+  els.teamAddOpen.setAttribute("aria-label", t("addTeam"));
+  els.teamAddOpen.title = t("addTeam");
+  els.teamSearchClose.setAttribute("aria-label", t("closeDetails"));
   document.querySelector(".brand").setAttribute("aria-label", language === "he" ? "ScoresAnyTime — עמוד הבית" : "ScoresAnyTime — home");
   document.querySelector(".league-sidebar").setAttribute("aria-label", language === "he" ? "בחירת ליגה" : "Choose a league");
   document.querySelector(".hero-card").setAttribute("aria-label", language === "he" ? "משחקי היום" : "Today's games");
@@ -1055,6 +1066,11 @@ function renderFollowedTeams() {
   }).join("");
 }
 
+function openTeamSearchDialog() {
+  if (!els.teamSearchDialog.open) els.teamSearchDialog.showModal();
+  els.teamSearch.focus({ preventScroll: true });
+}
+
 function renderTeamSearchResults(matches, message = "") {
   const query = normalizeTeamIdentity(els.teamSearch.value);
   let content = "";
@@ -1568,6 +1584,26 @@ document.getElementById("team-tools").addEventListener("click", (event) => {
   }
   const teamButton = event.target.closest("[data-team-key]");
   if (teamButton) showTeamDialog(teamButton.dataset.teamKey);
+  const searchButton = event.target.closest("[data-open-team-search]");
+  if (searchButton) openTeamSearchDialog();
+});
+els.teamSearchClose.addEventListener("click", () => els.teamSearchDialog.close());
+els.teamSearchDialog.addEventListener("click", (event) => {
+  if (event.target === els.teamSearchDialog) {
+    els.teamSearchDialog.close();
+    return;
+  }
+  const followButton = event.target.closest("[data-follow-action]");
+  if (followButton) {
+    const entry = teamSearchCatalogByKey.get(followButton.dataset.followKey);
+    if (entry) updateTeamFollow(entry.leagueId, entry.team, followButton.dataset.followAction === "follow");
+    return;
+  }
+  const teamButton = event.target.closest("[data-team-key]");
+  if (teamButton) {
+    els.teamSearchDialog.close();
+    showTeamDialog(teamButton.dataset.teamKey);
+  }
 });
 
 els.dateStrip.addEventListener("click", (event) => {
