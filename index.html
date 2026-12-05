@@ -15,8 +15,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=5a56704">
-  <script src="app.js?v=5a56704" defer></script>
+  <link rel="stylesheet" href="styles.css?v=5a56705">
+  <script src="app.js?v=5a56705" defer></script>
 </head>
 <body>
   <div class="league-logo-backdrop" aria-hidden="true">
@@ -77,6 +77,22 @@
       <aside class="league-sidebar" aria-label="בחירת ליגה">
         <div class="sidebar-label" data-i18n="myLeagues">הליגות שלי</div>
         <nav class="league-list" id="league-list"></nav>
+        <section class="team-tools" id="team-tools" aria-labelledby="team-tools-title">
+          <h2 id="team-tools-title" data-i18n="findTeams">חיפוש ומעקב קבוצות</h2>
+          <label class="team-search-label" for="team-search" data-i18n="searchTeams">חיפוש קבוצה</label>
+          <input id="team-search" class="team-search-input" type="search" autocomplete="off"
+            placeholder="הקלידו שם קבוצה" data-i18n-placeholder="teamSearchPlaceholder">
+          <label class="team-search-label" for="team-search-league" data-i18n="searchLeague">ליגה</label>
+          <select id="team-search-league" class="team-search-select">
+            <option value="all" data-i18n="allLeagues">כל הליגות</option>
+            <option value="nba">NBA</option>
+            <option value="euroleague" data-i18n="euroleague">יורוליג</option>
+            <option value="israel" data-i18n="israel">ליגה ישראלית</option>
+          </select>
+          <div class="team-search-results" id="team-search-results" aria-live="polite"></div>
+          <h3 class="followed-teams-heading" data-i18n="followedTeams">הקבוצות שלי</h3>
+          <div class="followed-team-list" id="followed-team-list" aria-live="polite"></div>
+        </section>
         <div class="sidebar-note">
           <span class="note-icon" aria-hidden="true">✦</span>
           <p data-i18n="noteTitle">כל המשחקים,<br>במקום אחד.</p>

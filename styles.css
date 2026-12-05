@@ -121,6 +121,42 @@ a { color: inherit; text-decoration: none; }
 .league-button:hover { color: var(--text); background: rgba(255,255,255,.035); }
 .league-button.is-active { color: var(--text); background: #22271e; border-color: #343c27; box-shadow: inset -2px 0 var(--accent); }
 [dir="ltr"] .league-button.is-active { box-shadow: inset 2px 0 var(--accent); }
+.team-tools { display: grid; gap: 8px; margin: 24px 0 18px; padding: 14px 10px; border: 1px solid #292e27; border-radius: 9px; background: rgba(20,23,19,.78); }
+.team-tools h2, .followed-teams-heading { margin: 0; color: #e3e6dc; font-size: 12px; font-weight: 700; }
+.team-tools h2 { margin-bottom: 2px; }
+.team-search-label { color: #92988d; font-size: 10px; }
+.team-search-input, .team-search-select {
+  width: 100%; min-width: 0; padding: 8px 9px; border: 1px solid #34392f; border-radius: 6px;
+  outline: none; background: #11140f; color: var(--text); font: inherit; font-size: 11px;
+}
+.team-search-input:focus, .team-search-select:focus { border-color: #657147; }
+.team-search-input::placeholder { color: #747b70; }
+.team-search-results, .followed-team-list {
+  display: grid; gap: 6px; max-height: 220px; overflow-y: auto; overscroll-behavior: contain;
+}
+.team-search-results:empty, .followed-team-list:empty { display: none; }
+.team-search-result, .followed-team {
+  min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 6px; border: 1px solid #292e27; border-radius: 7px; background: #191c18;
+}
+.team-search-open, .followed-team-open {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0;
+  border: 0; background: transparent; color: #d0d4ca; text-align: start; cursor: pointer;
+}
+.team-search-open .team-logo, .followed-team-open .team-logo { width: 25px; height: 25px; flex-basis: 25px; }
+.team-search-result-copy { min-width: 0; display: grid; gap: 1px; }
+.team-search-result-copy .team-name, .followed-team-open .team-name { overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.team-search-result-league, .followed-team-league { color: #858c7e; font-size: 9px; }
+.followed-team-open { display: grid; grid-template-columns: 25px minmax(0,1fr); }
+.followed-team-open .team-logo { grid-row: span 2; }
+.team-follow-toggle {
+  flex: 0 0 28px; width: 28px; height: 28px; display: grid; place-items: center; padding: 0;
+  border: 1px solid #3b4431; border-radius: 7px; background: #22271d; color: var(--accent);
+  font-size: 17px; font-weight: 700; cursor: pointer;
+}
+.team-follow-toggle:hover, .team-follow-toggle.is-following { border-color: #657147; background: #2a3122; }
+.team-search-message { margin: 2px 0; color: #92988d; font-size: 10px; line-height: 1.5; }
+.team-search-message.is-error { color: #e4a494; }
 .league-logo {
   display: grid; place-items: center; flex: 0 0 34px; height: 34px; border-radius: 9px;
   background: #292d26; color: var(--accent); font-size: 10px; font-weight: 900; letter-spacing: -.4px;

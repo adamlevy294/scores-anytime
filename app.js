@@ -72,9 +72,14 @@ const ISRAEL_TEAM_NAMES_EN = {
   "הפועל העמק": "Hapoel Haemek"
 };
 const ISRAEL_TZ = "Asia/Jerusalem";
+const FOLLOWED_TEAMS_STORAGE_KEY = "scoresAnyTimeFollowedTeams";
 const dataCache = new Map();
 const gameDetailsByKey = new Map();
 const teamDetailsByKey = new Map();
+const teamSearchCatalogByKey = new Map();
+let followedTeams = loadFollowedTeams();
+let teamSearchRequestId = 0;
+let lastTeamSearchMatches = [];
 let activeLeague = "nba";
 let activeLanguage = localStorage.getItem("scoresAnyTimeLanguage") === "en" ? "en" : "he";
 let selectedDate = getIsraelDate();
@@ -89,6 +94,10 @@ let deferredInstallPrompt = null;
 
 const els = {
   leagueList: document.getElementById("league-list"),
+  teamSearch: document.getElementById("team-search"),
+  teamSearchLeague: document.getElementById("team-search-league"),
+  teamSearchResults: document.getElementById("team-search-results"),
+  followedTeamList: document.getElementById("followed-team-list"),
   todayLabel: document.getElementById("today-label"),
   pageTitle: document.getElementById("page-title"),
   description: document.getElementById("league-description"),
@@ -126,6 +135,12 @@ const els = {
 const TEXT = {
   he: {
     liveUpdates: "עדכונים חיים", myLeagues: "הליגות שלי", noteTitle: "כל המשחקים,<br>במקום אחד.",
+    findTeams: "חיפוש ומעקב קבוצות", searchTeams: "חיפוש קבוצה", searchLeague: "ליגה",
+    teamSearchPlaceholder: "הקלידו שם קבוצה", allLeagues: "כל הליגות", followedTeams: "הקבוצות שלי",
+    followTeam: "מעקב", unfollowTeam: "הפסקת מעקב", noTeamMatches: "לא נמצאו קבוצות",
+    teamSearchPrompt: "הקלידו שם כדי לחפש קבוצות", loadingTeams: "מחפשים קבוצות…",
+    followedEmpty: "עדיין לא עוקבים אחרי קבוצות",
+    teamSearchError: "לא הצלחנו לטעון קבוצות מהליגה", followSaveError: "לא הצלחנו לשמור את המעקב",
     installApp: "התקנת האפליקציה", installHelpTitle: "התקנת ScoresAnyTime",
     installHelpInstructions: "במחשב, פתחו את האתר ב-Chrome או ב-Edge. ב-Chrome: לחצו על סמל ההתקנה בקצה שורת הכתובת, או על ⋮ > שמירה ושיתוף > התקנת הדף כאפליקציה. ב-Edge: לחצו על ⋯ > אפליקציות > התקן אתר זה כאפליקציה. אם האפשרות לא מופיעה, רעננו את האתר ונסו לפתוח אותו ישירות ב-Chrome או ב-Edge. ב-iPhone או ב-iPad: לחצו על שיתוף ואז \"הוספה למסך הבית\".",
     noteCaption: "תוצאות ולוח משחקים", season: "עונת 2026/27", refresh: "רענון",
@@ -160,6 +175,12 @@ const TEXT = {
   },
   en: {
     liveUpdates: "Live updates", myLeagues: "MY LEAGUES", noteTitle: "Every game,<br>in one place.",
+    findTeams: "Find & follow teams", searchTeams: "Search teams", searchLeague: "League",
+    teamSearchPlaceholder: "Type a team name", allLeagues: "All leagues", followedTeams: "Following",
+    followTeam: "Follow", unfollowTeam: "Unfollow", noTeamMatches: "No teams found",
+    teamSearchPrompt: "Type a name to search for teams", loadingTeams: "Searching teams…",
+    followedEmpty: "You aren't following any teams yet",
+    teamSearchError: "Couldn't load teams for this league", followSaveError: "Couldn't save your followed teams",
     installApp: "Install app", installHelpTitle: "Install ScoresAnyTime",
     installHelpInstructions: "On a computer, open the site in Chrome or Edge. In Chrome, click the install icon at the end of the address bar, or ⋮ > Save and share > Install page as app. In Edge, choose ⋯ > Apps > Install this site as an app. If you don't see the option, refresh the site and open it directly in Chrome or Edge. On iPhone or iPad, tap Share, then “Add to Home Screen.”",
     noteCaption: "Scores & schedules", season: "2026/27 SEASON", refresh: "Refresh",
@@ -214,6 +235,9 @@ function setLanguage(language) {
   document.querySelectorAll("[data-i18n]").forEach((element) => {
     element.innerHTML = t(element.dataset.i18n);
   });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((element) => {
+    element.placeholder = t(element.dataset.i18nPlaceholder);
+  });
   document.getElementById("language-button").textContent = language === "he" ? "EN" : "עברית";
   document.getElementById("language-button").setAttribute("aria-label", t("switchLanguage"));
   document.getElementById("install-button").setAttribute("aria-label", t("installApp"));
@@ -235,7 +259,23 @@ function setLanguage(language) {
     renderTeamProfileLoading(activeTeamProfile);
     loadTeamProfile(activeTeamProfile, ++teamProfileRequestId);
   }
+  renderFollowedTeams();
+  if (els.teamSearch.value.trim()) loadTeamSearch();
   loadView();
+}
+
+function loadFollowedTeams() {
+  try {
+    const saved = localStorage.getItem(FOLLOWED_TEAMS_STORAGE_KEY);
+    if (!saved) return [];
+    const parsed = JSON.parse(saved);
+    if (!Array.isArray(parsed)) throw new Error("Followed teams must be an array");
+    return parsed.filter((entry) => entry && LEAGUES[entry.leagueId]
+      && entry.team && typeof entry.team.name === "string");
+  } catch (error) {
+    console.error("Failed to read followed teams from local storage:", error);
+    return [];
+  }
 }
 
 function setLeagueBackgroundLogo(leagueId) {
@@ -975,6 +1015,134 @@ function registerTeam(team, leagueId) {
   return key;
 }
 
+function followedTeamKey(leagueId, team) {
+  return `${leagueId}:${team.id || normalizeTeamIdentity(team.name)}`;
+}
+
+function isFollowingTeam(leagueId, team) {
+  const key = followedTeamKey(leagueId, team);
+  return followedTeams.some((entry) => followedTeamKey(entry.leagueId, entry.team) === key);
+}
+
+function renderFollowedTeams() {
+  if (!followedTeams.length) {
+    els.followedTeamList.innerHTML = `<p class="team-search-message">${escapeHtml(t("followedEmpty"))}</p>`;
+    return;
+  }
+  els.followedTeamList.innerHTML = followedTeams.map(({ team, leagueId }) => {
+    const teamKey = registerTeam(team, leagueId);
+    const followKey = followedTeamKey(leagueId, team);
+    return `
+      <article class="followed-team">
+        <button class="followed-team-open team-trigger" type="button" data-team-key="${escapeHtml(teamKey)}">
+          ${teamLogo(team, leagueId)}
+          <span class="team-name">${escapeHtml(teamName(team))}</span>
+          <span class="followed-team-league">${escapeHtml(localizedLeagueName(LEAGUES[leagueId]))}</span>
+        </button>
+        <button class="team-follow-toggle is-following" type="button" data-follow-action="unfollow"
+          data-follow-key="${escapeHtml(followKey)}" aria-label="${escapeHtml(t("unfollowTeam"))}"
+          title="${escapeHtml(t("unfollowTeam"))}">✓</button>
+      </article>
+    `;
+  }).join("");
+}
+
+function renderTeamSearchResults(matches, message = "") {
+  const query = normalizeTeamIdentity(els.teamSearch.value);
+  let content = "";
+  if (matches.length) {
+    content = matches.slice(0, 15).map(({ team, leagueId }) => {
+      const teamKey = registerTeam(team, leagueId);
+      const followKey = followedTeamKey(leagueId, team);
+      teamSearchCatalogByKey.set(followKey, { team, leagueId });
+      const following = isFollowingTeam(leagueId, team);
+      return `
+        <article class="team-search-result">
+          <button class="team-search-open team-trigger" type="button" data-team-key="${escapeHtml(teamKey)}">
+            ${teamLogo(team, leagueId)}
+            <span class="team-search-result-copy">
+              <span class="team-name">${escapeHtml(teamName(team))}</span>
+              <span class="team-search-result-league">${escapeHtml(localizedLeagueName(LEAGUES[leagueId]))}</span>
+            </span>
+          </button>
+          <button class="team-follow-toggle${following ? " is-following" : ""}" type="button"
+            data-follow-action="${following ? "unfollow" : "follow"}" data-follow-key="${escapeHtml(followKey)}"
+            aria-pressed="${following}" aria-label="${escapeHtml(following ? t("unfollowTeam") : t("followTeam"))}"
+            title="${escapeHtml(following ? t("unfollowTeam") : t("followTeam"))}">
+            ${following ? "✓" : "+"}
+          </button>
+        </article>
+      `;
+    }).join("");
+  } else if (query) {
+    content = `<p class="team-search-message">${escapeHtml(t("noTeamMatches"))}</p>`;
+  } else {
+    content = `<p class="team-search-message">${escapeHtml(t("teamSearchPrompt"))}</p>`;
+  }
+  if (message) content += `<p class="team-search-message is-error">${escapeHtml(message)}</p>`;
+  els.teamSearchResults.innerHTML = content;
+}
+
+function updateTeamFollow(leagueId, team, following) {
+  const key = followedTeamKey(leagueId, team);
+  const updated = following
+    ? [...followedTeams.filter((entry) => followedTeamKey(entry.leagueId, entry.team) !== key), { leagueId, team }]
+    : followedTeams.filter((entry) => followedTeamKey(entry.leagueId, entry.team) !== key);
+  try {
+    localStorage.setItem(FOLLOWED_TEAMS_STORAGE_KEY, JSON.stringify(updated));
+  } catch (error) {
+    console.error("Failed to save followed teams:", error);
+    renderTeamSearchResults(lastTeamSearchMatches, t("followSaveError"));
+    return;
+  }
+  followedTeams = updated;
+  renderFollowedTeams();
+  renderTeamSearchResults(lastTeamSearchMatches);
+}
+
+async function loadTeamSearch() {
+  const requestId = ++teamSearchRequestId;
+  const query = normalizeTeamIdentity(els.teamSearch.value);
+  if (!query) {
+    lastTeamSearchMatches = [];
+    renderTeamSearchResults([]);
+    return;
+  }
+
+  renderTeamSearchResults([]);
+  els.teamSearchResults.innerHTML = `<p class="team-search-message">${escapeHtml(t("loadingTeams"))}</p>`;
+  const selectedLeague = els.teamSearchLeague.value;
+  const leagueIds = selectedLeague === "all" ? Object.keys(LEAGUES) : [selectedLeague];
+  const results = await Promise.allSettled(leagueIds.map((leagueId) => fetchStandings(leagueId)));
+  if (requestId !== teamSearchRequestId) return;
+
+  const matches = [];
+  const errors = [];
+  results.forEach((result, index) => {
+    const leagueId = leagueIds[index];
+    if (result.status === "rejected") {
+      console.error(`Failed to load ${leagueId} teams for search:`, result.reason);
+      errors.push(leagueId);
+      return;
+    }
+    for (const group of result.value) {
+      for (const row of group.rows) {
+        const team = row.team;
+        const searchText = [team.name, team.nameEn, team.abbreviation]
+          .map(normalizeTeamIdentity).join(" ");
+        if (searchText.includes(query)) matches.push({ team, leagueId });
+      }
+    }
+  });
+  lastTeamSearchMatches = matches.slice(0, 15);
+  const errorMessage = errors.length === leagueIds.length
+    ? t("teamSearchError")
+    : errors.length
+      ? `${t("teamSearchError")}: ${errors.map((leagueId) => localizedLeagueName(LEAGUES[leagueId])).join(", ")}`
+      : "";
+  renderTeamSearchResults(lastTeamSearchMatches, errorMessage);
+}
+
 function teamTrigger(team, leagueId, className, suffix = "") {
   const teamKey = registerTeam(team, leagueId);
   return `
@@ -1364,6 +1532,21 @@ function showWeekView() {
 els.leagueList.addEventListener("click", (event) => {
   const button = event.target.closest("[data-league]");
   if (button) setLeague(button.dataset.league);
+});
+
+els.teamSearch.addEventListener("input", loadTeamSearch);
+els.teamSearchLeague.addEventListener("change", loadTeamSearch);
+document.getElementById("team-tools").addEventListener("click", (event) => {
+  const followButton = event.target.closest("[data-follow-action]");
+  if (followButton) {
+    const key = followButton.dataset.followKey;
+    const entry = teamSearchCatalogByKey.get(key)
+      || followedTeams.find((favorite) => followedTeamKey(favorite.leagueId, favorite.team) === key);
+    if (entry) updateTeamFollow(entry.leagueId, entry.team, followButton.dataset.followAction === "follow");
+    return;
+  }
+  const teamButton = event.target.closest("[data-team-key]");
+  if (teamButton) showTeamDialog(teamButton.dataset.teamKey);
 });
 
 els.dateStrip.addEventListener("click", (event) => {
