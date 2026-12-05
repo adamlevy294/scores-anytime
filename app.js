@@ -85,6 +85,7 @@ let activeTeamProfile = null;
 let teamProfileRequestId = 0;
 let refreshTimer;
 let latestRequest = 0;
+let deferredInstallPrompt = null;
 
 const els = {
   leagueList: document.getElementById("league-list"),
@@ -125,6 +126,8 @@ const els = {
 const TEXT = {
   he: {
     liveUpdates: "עדכונים חיים", myLeagues: "הליגות שלי", noteTitle: "כל המשחקים,<br>במקום אחד.",
+    installApp: "התקנת האפליקציה", installHelpTitle: "התקנת ScoresAnyTime",
+    installHelpInstructions: "ב-Chrome או ב-Edge: פתחו את תפריט הדפדפן ובחרו \"התקנת האפליקציה\". ב-iPhone או ב-iPad: לחצו על שיתוף ואז \"הוספה למסך הבית\".",
     noteCaption: "תוצאות ולוח משחקים", season: "עונת 2026/27", refresh: "רענון",
     schedule: "לוח המשחקים", heroCaption: "המשחק מתחיל כששריקת הפתיחה נשמעת.",
     scoresAndGames: "תוצאות ומשחקים", byDay: "לפי יום", upcomingGames: "המשחקים הבאים",
@@ -157,6 +160,8 @@ const TEXT = {
   },
   en: {
     liveUpdates: "Live updates", myLeagues: "MY LEAGUES", noteTitle: "Every game,<br>in one place.",
+    installApp: "Install app", installHelpTitle: "Install ScoresAnyTime",
+    installHelpInstructions: "In Chrome or Edge: open the browser menu and choose “Install app.” On iPhone or iPad: tap Share, then “Add to Home Screen.”",
     noteCaption: "Scores & schedules", season: "2026/27 SEASON", refresh: "Refresh",
     schedule: "SCHEDULE", heroCaption: "The game starts when the opening whistle blows.",
     scoresAndGames: "Scores & games", byDay: "By day", upcomingGames: "Upcoming games",
@@ -211,6 +216,8 @@ function setLanguage(language) {
   });
   document.getElementById("language-button").textContent = language === "he" ? "EN" : "עברית";
   document.getElementById("language-button").setAttribute("aria-label", t("switchLanguage"));
+  document.getElementById("install-button").setAttribute("aria-label", t("installApp"));
+  document.getElementById("install-help-close").setAttribute("aria-label", t("closeDetails"));
   document.querySelector(".brand").setAttribute("aria-label", language === "he" ? "ScoresAnyTime — עמוד הבית" : "ScoresAnyTime — home");
   document.querySelector(".league-sidebar").setAttribute("aria-label", language === "he" ? "בחירת ליגה" : "Choose a league");
   document.querySelector(".hero-card").setAttribute("aria-label", language === "he" ? "משחקי היום" : "Today's games");
@@ -1394,6 +1401,40 @@ els.standingsViewButton.addEventListener("click", () => {
 document.getElementById("language-button").addEventListener("click", () => {
   setLanguage(activeLanguage === "he" ? "en" : "he");
 });
+const installButton = document.getElementById("install-button");
+const installHelpDialog = document.getElementById("install-help-dialog");
+installButton.addEventListener("click", async () => {
+  if (!deferredInstallPrompt) {
+    installHelpDialog.showModal();
+    return;
+  }
+  const installPrompt = deferredInstallPrompt;
+  deferredInstallPrompt = null;
+  installButton.classList.remove("is-installable");
+  await installPrompt.prompt();
+  const { outcome } = await installPrompt.userChoice;
+  if (outcome === "accepted") installButton.hidden = true;
+});
+document.getElementById("install-help-close").addEventListener("click", () => installHelpDialog.close());
+installHelpDialog.addEventListener("click", (event) => {
+  if (event.target === installHelpDialog) installHelpDialog.close();
+});
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  installButton.classList.add("is-installable");
+});
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  installButton.hidden = true;
+});
+if (window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true) {
+  installButton.hidden = true;
+}
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  navigator.serviceWorker.register("./sw.js")
+    .catch((error) => console.error("Failed to register app service worker:", error));
+}
 for (const gameList of [els.gamesList, els.upcomingList]) {
   gameList.addEventListener("click", activateGameCard);
 }
