@@ -219,7 +219,6 @@ const TEXT = {
     saveNickname: "שמירת כינוי",
     nicknameSaved: "הכינוי נשמר",
     nicknameRequired: "הקלידו כינוי באורך של עד 32 תווים",
-    nicknameSetupRequired: "שמירת כינויים עדיין לא הוגדרה. יש להשלים את הגדרת Firebase.",
     nicknameSaveError: "לא הצלחנו לשמור את הכינוי. נסו שוב.",
     nicknameClose: "סגירה",
     installApp: "התקנת האפליקציה", installHelpTitle: "התקנת ScoresAnyTime",
@@ -294,7 +293,6 @@ const TEXT = {
     saveNickname: "Save nickname",
     nicknameSaved: "Nickname saved",
     nicknameRequired: "Enter a nickname up to 32 characters",
-    nicknameSetupRequired: "Nickname storage isn't configured yet. Firebase setup is required.",
     nicknameSaveError: "Couldn't save the nickname. Please try again.",
     nicknameClose: "Close",
     installApp: "Install app", installHelpTitle: "Install ScoresAnyTime",
@@ -502,11 +500,8 @@ function waitForAuthState(auth) {
   });
 }
 
-function getNicknameSetupMessage(error) {
-  const setupError = !getFirebaseConfig()
-    || error?.code === "auth/operation-not-allowed"
-    || error?.code === "permission-denied";
-  return setupError ? t("nicknameSetupRequired") : t("nicknameSaveError");
+function getNicknameSetupMessage() {
+  return t("nicknameSaveError");
 }
 
 async function getNicknameUser(firebaseApi) {
@@ -536,7 +531,6 @@ async function openNicknameDialog() {
   els.nicknameSave.disabled = true;
   setNicknameStatus("");
   if (!getFirebaseConfig()) {
-    setNicknameStatus(t("nicknameSetupRequired"), true);
     return;
   }
   try {
@@ -551,7 +545,7 @@ async function openNicknameDialog() {
     els.nicknameInput.focus();
   } catch (error) {
     console.error("Failed to load the user's nickname:", error);
-    setNicknameStatus(getNicknameSetupMessage(error), true);
+    setNicknameStatus(getNicknameSetupMessage(), true);
   }
 }
 
@@ -575,7 +569,7 @@ async function saveNickname() {
     setNicknameStatus(t("nicknameSaved"));
   } catch (error) {
     console.error("Failed to save the user's nickname:", error);
-    setNicknameStatus(getNicknameSetupMessage(error), true);
+    setNicknameStatus(getNicknameSetupMessage(), true);
   } finally {
     els.nicknameSave.disabled = false;
   }
