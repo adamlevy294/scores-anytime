@@ -44,8 +44,12 @@ const ISRAEL_PROXY_URL = "https://r.jina.ai/https://basket.co.il/pbp/json/games_
 const ISRAEL_LIVE_STATS_PROXY_URL = "https://r.jina.ai/https://basket.co.il/livestats/data/game-";
 const EUROLEAGUE_GAMES_URL = "https://feeds.incrowdsports.com/provider/euroleague-feeds/v2/competitions/E/seasons/E2026/games?limit=500&teamCode=&phaseTypeCode=RS";
 const EURO_ROSTER_URL = "https://feeds.incrowdsports.com/provider/euroleague-feeds/v2/competitions/E/players?limit=500&seasonCode=E2026";
+const EUROLEAGUE_PLAYER_STATS_URL = "https://r.jina.ai/http://api-live.euroleague.net/v1/players";
 const ESPN_TEAM_API_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams";
+const ESPN_PLAYER_STATS_URL = "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes";
 const ISRAEL_TEAM_PROXY_URL = "https://r.jina.ai/http://basket.co.il/team.asp?TeamId=";
+const ISRAEL_PLAYER_PROXY_URL = "https://r.jina.ai/http://basket.co.il/Player.asp?PlayerId=";
+const ISRAEL_GAME_PROXY_URL = "https://r.jina.ai/http://basket.co.il/game-zone.asp?GameId=";
 const STANDINGS_URLS = {
   nba: "https://site.api.espn.com/apis/v2/sports/basketball/nba/standings?season=2027",
   euroleague: "https://r.jina.ai/http://api-live.euroleague.net/v1/standings?seasonCode=E2026",
@@ -79,6 +83,7 @@ const IDLE_SCORE_REFRESH_INTERVAL = 180_000;
 const dataCache = new Map();
 const gameDetailsByKey = new Map();
 const teamDetailsByKey = new Map();
+const playerDetailsByKey = new Map();
 const teamSearchCatalogByKey = new Map();
 let followedTeams = loadFollowedTeams();
 let teamSearchRequestId = 0;
@@ -92,7 +97,10 @@ let standingsView = false;
 let nbaStandingsMode = "conference";
 let activeGameDetail = null;
 let activeTeamProfile = null;
+let activePlayerProfile = null;
 let teamProfileRequestId = 0;
+let playerProfileRequestId = 0;
+let gameVenueRequestId = 0;
 let refreshTimer;
 let latestRequest = 0;
 let deferredInstallPrompt = null;
@@ -184,6 +192,18 @@ const TEXT = {
     leagueRank: "מקום בליגה", rosterError: "לא הצלחנו לטעון את הסגל",
     rosterUnavailable: "סגל הקבוצה לא זמין כרגע", teamScheduleError: "לא הצלחנו לטעון את המשחקים",
     noTeamGames: "אין משחקים קרובים לקבוצה", noTeamRank: "לא נמצא דירוג לקבוצה זו",
+    playerProfile: "פרופיל שחקן", playerAge: "גיל", playerPosition: "עמדה",
+    playerBorn: "נולד ב־", playerNationality: "לאום", playerHeight: "גובה",
+    playerSeasonStats: "ממוצעים לעונה", pointsPerGame: "נקודות למשחק",
+    reboundsPerGame: "ריבאונדים למשחק", assistsPerGame: "אסיסטים למשחק",
+    playerStatsUnavailable: "אין נתוני ממוצעים זמינים כרגע",
+    playerStatsError: "לא הצלחנו לטעון נתוני שחקן",
+    backToRoster: "חזרה לסגל", officialPlayerProfile: "פרופיל השחקן באתר הליגה",
+    viewMap: "מפה", arena: "אולם",
+    guard: "גארד", forward: "פורוורד", center: "סנטר",
+    guardForward: "גארד / פורוורד", forwardCenter: "פורוורד / סנטר",
+    pointGuard: "רכז", shootingGuard: "קלע",
+    smallForward: "סמול פורוורד", powerForward: "פאוור פורוורד",
     homeGame: "בית", awayGame: "חוץ",
     standingsError: "לא הצלחנו לטעון את הדירוג", standingsDetail: "בדקו את החיבור ונסו לרענן.",
     today: "היום", officialResults: "לכל התוצאות באתר הרשמי", dontMiss: "אל תפספסו",
@@ -236,6 +256,18 @@ const TEXT = {
     leagueRank: "League rank", rosterError: "Couldn't load the roster",
     rosterUnavailable: "The team roster is currently unavailable", teamScheduleError: "Couldn't load team games",
     noTeamGames: "No upcoming games for this team", noTeamRank: "No league position available",
+    playerProfile: "Player profile", playerAge: "Age", playerPosition: "Position",
+    playerBorn: "Born in", playerNationality: "Nationality", playerHeight: "Height",
+    playerSeasonStats: "Season averages", pointsPerGame: "PPG",
+    reboundsPerGame: "RPG", assistsPerGame: "APG",
+    playerStatsUnavailable: "No season averages are available right now",
+    playerStatsError: "Couldn't load player details",
+    backToRoster: "Back to roster", officialPlayerProfile: "Official player profile",
+    viewMap: "Map", arena: "Arena",
+    guard: "Guard", forward: "Forward", center: "Center",
+    guardForward: "Guard / Forward", forwardCenter: "Forward / Center",
+    pointGuard: "Point guard", shootingGuard: "Shooting guard",
+    smallForward: "Small forward", powerForward: "Power forward",
     homeGame: "Home", awayGame: "Away",
     standingsError: "Couldn't load the standings", standingsDetail: "Check your connection and refresh.",
     today: "Today", officialResults: "All scores on the official site", dontMiss: "DON'T MISS",
@@ -305,7 +337,10 @@ function setLanguage(language) {
   els.previousDay.textContent = language === "he" ? "›" : "‹";
   els.nextDay.textContent = language === "he" ? "‹" : "›";
   if (activeGameDetail) renderGameDialog(activeGameDetail.game, activeGameDetail.leagueId);
-  if (activeTeamProfile) {
+  if (activePlayerProfile) {
+    if (activePlayerProfile.statsResult) renderPlayerProfile(activePlayerProfile, activePlayerProfile.statsResult);
+    else renderPlayerProfileLoading(activePlayerProfile.player);
+  } else if (activeTeamProfile) {
     renderTeamProfileLoading(activeTeamProfile);
     loadTeamProfile(activeTeamProfile, ++teamProfileRequestId);
   }
@@ -684,6 +719,7 @@ function normalizeIsraelGame(game) {
   const hasScore = isLive || hasRecordedScore;
   const isFinal = !isLive && hasRecordedScore;
   return {
+    id: game.id,
     liveStatsId,
     date,
     time: game.game_time || "",
@@ -705,7 +741,7 @@ function normalizeIsraelGame(game) {
       logo: game.team_icon_2,
       score: hasScore && Number.isFinite(awayScore) ? String(awayScore) : ""
     },
-    venue: "",
+    venue: game.venue?.name || game.arena || game.court || game.stadium || "",
     homeWinner: isFinal && homeScore > awayScore,
     awayWinner: isFinal && awayScore > homeScore
   };
@@ -949,11 +985,16 @@ async function fetchNbaRoster(team) {
   const data = await fetchJson(`${ESPN_TEAM_API_URL}/${encodeURIComponent(team.id)}/roster?season=2027`);
   if (!Array.isArray(data.athletes)) throw new Error("סגל NBA התקבל בפורמט לא צפוי");
   return sortRoster(data.athletes.map((athlete) => ({
+    id: athlete.id || "",
     name: athlete.fullName || athlete.displayName || "",
     number: athlete.jersey || "",
-    position: athlete.position?.abbreviation || athlete.position?.name || "",
+    position: athlete.position?.displayName || athlete.position?.name || athlete.position?.abbreviation || "",
     detail: athlete.displayHeight || "",
-    image: athlete.headshot?.href || ""
+    image: athlete.headshot?.href || "",
+    age: athlete.age || "",
+    dateOfBirth: athlete.dateOfBirth || "",
+    birthplace: [athlete.birthPlace?.city, athlete.birthPlace?.state, athlete.birthPlace?.country]
+      .filter(Boolean).join(", ")
   })).filter((athlete) => athlete.name));
 }
 
@@ -970,11 +1011,15 @@ async function fetchEuroleagueRoster(team) {
         ? `${person.passportName} ${person.passportSurname}`
         : person.alias || person.name || "";
       return {
+        id: person.code || "",
         name: fullName.toLowerCase().replace(/(^|[\s'-])([a-z])/g, (_, boundary, letter) => `${boundary}${letter.toUpperCase()}`),
         number: player.dorsal || "",
         position: player.positionName || "",
         detail: person.height ? `${person.height} cm` : "",
-        image: player.images?.headshot || player.images?.action || ""
+        image: player.images?.headshot || player.images?.action || "",
+        dateOfBirth: person.birthDate || "",
+        birthplace: person.birthCountry?.name || "",
+        nationality: person.country?.name || ""
       };
     }).filter((player) => player.name));
 }
@@ -999,6 +1044,7 @@ async function fetchIsraelRoster(team) {
     const detail = match[3].match(/\*\*([^*]+)\*\*/)?.[1] || "";
     const [position = "", height = ""] = detail.split("|");
     return {
+      id: match[4].match(/[?&]PlayerId=(\d+)/)?.[1] || "",
       name: match[1].trim(),
       number: match[3].match(/^\s*(\d+)\b/)?.[1] || "",
       position: position.trim(),
@@ -1019,6 +1065,108 @@ function fetchTeamRoster(team, leagueId) {
     israel: fetchIsraelRoster
   };
   return cacheTeamData(key, () => loaders[leagueId](team));
+}
+
+function calculateAge(dateOfBirth) {
+  const isoDate = String(dateOfBirth || "").match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const usDate = String(dateOfBirth || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  const parts = isoDate
+    ? [Number(isoDate[1]), Number(isoDate[2]), Number(isoDate[3])]
+    : usDate
+      ? [Number(usDate[3]), Number(usDate[1]), Number(usDate[2])]
+      : null;
+  if (!parts) return "";
+  const [year, month, day] = parts;
+  const today = new Date();
+  let age = today.getUTCFullYear() - year;
+  if (today.getUTCMonth() + 1 < month
+    || (today.getUTCMonth() + 1 === month && today.getUTCDate() < day)) age -= 1;
+  return age >= 0 ? age : "";
+}
+
+function playerPosition(position) {
+  const normalized = String(position || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const positions = {
+    g: "guard", "guard": "guard", "point guard": "pointGuard", pg: "pointGuard",
+    sg: "shootingGuard", "shooting guard": "shootingGuard",
+    f: "forward", "forward": "forward", "small forward": "smallForward", sf: "smallForward",
+    pf: "powerForward", "power forward": "powerForward",
+    c: "center", "center": "center",
+    "g/f": "guardForward", "guard/forward": "guardForward",
+    "f/c": "forwardCenter", "forward/center": "forwardCenter"
+  };
+  const key = positions[normalized];
+  return key ? t(key) : String(position || "");
+}
+
+async function fetchNbaPlayerStats(player) {
+  if (!/^\d+$/.test(String(player.id || ""))) return {};
+  const data = await fetchJson(`${ESPN_PLAYER_STATS_URL}/${encodeURIComponent(player.id)}/stats?region=us&lang=en&contentorigin=espn`);
+  const averages = data.categories?.find((category) => category.name === "averages");
+  if (!averages || !Array.isArray(averages.labels) || !Array.isArray(averages.statistics)) return {};
+  const currentSeason = averages.statistics
+    .filter((entry) => Number(entry.season?.year) === 2027)
+    .slice(-1)[0];
+  if (!currentSeason || !Array.isArray(currentSeason.stats)) return {};
+  const valueFor = (label) => {
+    const index = averages.labels.indexOf(label);
+    return index >= 0 ? currentSeason.stats[index] : "";
+  };
+  return { ppg: valueFor("PTS"), rpg: valueFor("REB"), apg: valueFor("AST") };
+}
+
+async function fetchEuroleaguePlayerStats(player) {
+  if (!player.id) return {};
+  const url = `${EUROLEAGUE_PLAYER_STATS_URL}?SeasonCode=E2026&PlayerCode=${encodeURIComponent(player.id)}`;
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`EuroLeague player stats unavailable (${response.status})`);
+  const text = await response.text();
+  const xmlDocument = text.match(/<player\b[\s\S]*?<\/player>/i)?.[0];
+  if (!xmlDocument) throw new Error("EuroLeague player stats were missing player data");
+  const xml = new DOMParser().parseFromString(xmlDocument, "application/xml");
+  if (xml.querySelector("parsererror")) throw new Error("EuroLeague player stats were not valid XML");
+  const read = (name) => xml.querySelector(name)?.textContent?.trim() || "";
+  return {
+    ppg: read("score"),
+    rpg: read("totalrebounds"),
+    apg: read("assistances"),
+    position: read("position"),
+    detail: read("height") ? `${read("height")} m` : "",
+    dateOfBirth: read("birthdate"),
+    nationality: read("country")
+  };
+}
+
+async function fetchIsraelPlayerStats(player) {
+  if (!/^\d+$/.test(String(player.id || ""))) return {};
+  const url = `${ISRAEL_PLAYER_PROXY_URL}${encodeURIComponent(player.id)}&lang=en`;
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`Winner League player profile unavailable (${response.status})`);
+  const text = (await response.text()).replace(/\r/g, "");
+  const date = text.match(/Birth Date:\s*(\d{1,2}\/\d{1,2}\/\d{4})/i)?.[1] || "";
+  const position = text.match(/Position:\s*([A-Z]+(?:\s*\/\s*[A-Z]+)?)/i)?.[1] || "";
+  const height = text.match(/Height:\s*(\d+(?:\.\d+)?)/i)?.[1] || "";
+  const nationality = text.match(/Nationality:[^\r\n]*\)\s+([A-Za-z][A-Za-z -]+?)\s*\(([A-Z]{2,3})\)/i)?.[1]?.trim() || "";
+  const seasonStats = text.match(/## SEASON STATS([\s\S]*?)(?:\n## |$)/i)?.[1] || "";
+  const ppg = seasonStats.match(/Average\s+\d+\s+\S+\s+(\d+(?:\.\d+)?)/i)?.[1] || "";
+  return {
+    dateOfBirth: date,
+    position,
+    detail: height ? `${height} m` : "",
+    nationality,
+    ppg
+  };
+}
+
+function fetchPlayerStats(player, leagueId) {
+  const languageKey = leagueId === "israel" ? `:${activeLanguage}` : "";
+  const key = `${leagueId}:player-stats:${player.id || normalizeTeamIdentity(player.name)}${languageKey}`;
+  const loaders = {
+    nba: fetchNbaPlayerStats,
+    euroleague: fetchEuroleaguePlayerStats,
+    israel: fetchIsraelPlayerStats
+  };
+  return cacheTeamData(key, () => loaders[leagueId](player));
 }
 
 function isSameTeam(first, second) {
@@ -1272,6 +1420,12 @@ function statusLabel(game) {
   return `<span class="game-status">${escapeHtml(t("notStarted"))}</span>`;
 }
 
+function venueLink(venue, extraClass = "") {
+  if (!venue) return "";
+  const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue)}`;
+  return `<a class="game-venue-link${extraClass ? ` ${extraClass}` : ""}" data-game-venue-link href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(`${t("arena")}: ${venue}. ${t("viewMap")}`)}"><span>${escapeHtml(venue)}</span><span aria-hidden="true">↗</span></a>`;
+}
+
 function gameCard(game, leagueId) {
   const gameKey = registerGame(game, leagueId);
   const homeScore = game.home.score === "" ? "" : escapeHtml(game.home.score);
@@ -1280,7 +1434,7 @@ function gameCard(game, leagueId) {
     ? `<span class="game-time">${escapeHtml(game.time || t("noTime"))}</span>`
     : statusLabel(game);
   const date = weekView ? `<span class="game-extra">${escapeHtml(formatDay(game.date, { weekday: "short", day: "numeric", month: "short" }))}</span>` : "";
-  const extra = game.venue ? `<span class="game-extra">${escapeHtml(game.venue)}</span>` : "";
+  const extra = venueLink(game.venue, "game-extra");
   return `
     <article class="game-card" data-game-key="${escapeHtml(gameKey)}">
       <div class="game-teams">
@@ -1303,6 +1457,7 @@ function upcomingCard(game, leagueId) {
         <span class="upcoming-vs">${escapeHtml(t("vs"))}</span>
         ${teamTrigger(game.away, leagueId, "upcoming-team")}
       </div>
+      ${venueLink(game.venue, "upcoming-venue")}
       <button class="upcoming-detail-open" type="button">${escapeHtml(t("gameDetails"))} ↗</button>
     </article>
   `;
@@ -1319,6 +1474,13 @@ function registerTeam(team, leagueId) {
   const identity = team.id || normalizeTeamIdentity(team.name);
   const key = `${leagueId}:${identity}`;
   teamDetailsByKey.set(key, { team, leagueId });
+  return key;
+}
+
+function registerPlayer(player, leagueId) {
+  const identity = player.id || normalizeTeamIdentity(player.name);
+  const key = `${leagueId}:player:${identity}`;
+  playerDetailsByKey.set(key, { player, leagueId });
   return key;
 }
 
@@ -1490,7 +1652,7 @@ function renderGameDialog(game, leagueId) {
   const homeWinner = isFinal && Boolean(game.homeWinner);
   const awayWinner = isFinal && Boolean(game.awayWinner);
   const status = game.status === "final" ? t("final") : game.status === "live" ? t("live") : t("notStarted");
-  const venue = game.venue ? `<span>${escapeHtml(game.venue)}</span>` : "";
+  const venue = venueLink(game.venue);
 
   els.gameDialog.classList.remove("team-profile-dialog");
   els.gameDialog.classList.toggle("has-winner", homeWinner || awayWinner);
@@ -1537,21 +1699,24 @@ function renderTeamProfileLoading(profile) {
   `;
 }
 
-function renderTeamRoster(players) {
+function renderTeamRoster(players, leagueId) {
   if (!players.length) return emptyState(t("rosterUnavailable"));
   return `
     <div class="team-roster-grid">
-      ${players.map((player) => `
-        <article class="roster-player">
+      ${players.map((player) => {
+        const key = registerPlayer(player, leagueId);
+        return `
+        <button class="roster-player" type="button" data-player-key="${escapeHtml(key)}"
+          aria-label="${escapeHtml(`${player.name} — ${t("playerProfile")}`)}">
           ${player.image
             ? `<img class="roster-player-photo" src="${escapeHtml(player.image)}" alt="" loading="lazy">`
             : `<span class="roster-player-photo is-empty" aria-hidden="true">#</span>`}
           <span class="roster-player-copy">
             <strong>${escapeHtml(player.name)}</strong>
-            <span>${player.number ? `#${escapeHtml(player.number)}` : ""}${player.position ? ` · ${escapeHtml(player.position)}` : ""}${player.detail ? ` · ${escapeHtml(player.detail)}` : ""}</span>
+            <span>${player.number ? `#${escapeHtml(player.number)}` : ""}${player.position ? ` · ${escapeHtml(playerPosition(player.position))}` : ""}${player.detail ? ` · ${escapeHtml(player.detail)}` : ""}</span>
           </span>
-        </article>
-      `).join("")}
+        </button>
+      `;}).join("")}
     </div>
   `;
 }
@@ -1570,6 +1735,7 @@ function renderTeamUpcomingGames(games, team, leagueId) {
               <time>${escapeHtml(game.time || t("noTimeUpcoming"))}</time>
             </div>
             ${teamTrigger(opponent, leagueId, "team-next-game-opponent", `<span>${escapeHtml(isHome ? t("homeGame") : t("awayGame"))}</span>`)}
+            ${venueLink(game.venue, "team-next-game-venue")}
           </article>
         `;
       }).join("")}
@@ -1597,7 +1763,7 @@ function renderTeamProfile(profile, results) {
   }
   const rosterHtml = rosterResult.status === "rejected"
     ? emptyState(t("rosterError"), t("rosterUnavailable"))
-    : renderTeamRoster(rosterResult.value);
+    : renderTeamRoster(rosterResult.value, leagueId);
   const scheduleHtml = scheduleResult.status === "rejected"
     ? emptyState(t("teamScheduleError"), t("retrySoon"))
     : renderTeamUpcomingGames(scheduleResult.value, team, leagueId);
@@ -1642,13 +1808,140 @@ async function loadTeamProfile(profile, requestId) {
       console.error(`Failed to load ${sections[index]} for ${teamName(profile.team)}:`, result.reason);
     }
   });
+  profile.results = results;
   renderTeamProfile(profile, results);
+}
+
+function renderPlayerProfileLoading(player) {
+  els.gameDialog.classList.remove("has-winner");
+  els.gameDialog.classList.add("team-profile-dialog");
+  els.gameDialog.querySelector(".eyebrow span[data-i18n]").textContent = t("playerProfile");
+  els.gameDialogTitle.textContent = player.name;
+  els.gameDialogContent.innerHTML = `
+    <div class="player-profile">
+      <button class="player-profile-back" type="button" data-player-back>${escapeHtml(t("backToRoster"))}</button>
+      <div class="team-profile-loading">
+        <div class="skeleton"></div>
+        <div class="skeleton"></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderPlayerProfile(profile, statsResult) {
+  const { player, leagueId } = profile;
+  const stats = statsResult.status === "fulfilled" ? statsResult.value : {};
+  const age = player.age || calculateAge(stats.dateOfBirth || player.dateOfBirth);
+  const position = playerPosition(stats.position || player.position);
+  const birthplace = player.birthplace || stats.birthplace || "";
+  const nationality = stats.nationality || player.nationality || "";
+  const height = stats.detail || player.detail || "";
+  const facts = [
+    { label: t("playerAge"), value: age },
+    { label: t("playerPosition"), value: position },
+    { label: t("playerBorn"), value: birthplace },
+    { label: t("playerNationality"), value: nationality },
+    { label: t("playerHeight"), value: height }
+  ].filter((fact) => fact.value);
+  const averages = [
+    { label: t("pointsPerGame"), value: stats.ppg },
+    { label: t("reboundsPerGame"), value: stats.rpg },
+    { label: t("assistsPerGame"), value: stats.apg }
+  ].filter((stat) => stat.value !== "" && stat.value != null);
+  const statsHtml = statsResult.status === "rejected"
+    ? emptyState(t("playerStatsError"), t("retrySoon"))
+    : averages.length
+      ? `<div class="player-stat-grid">${averages.map((stat) => `
+          <div class="player-stat-card"><strong>${escapeHtml(stat.value)}</strong><span>${escapeHtml(stat.label)}</span></div>
+        `).join("")}</div>`
+      : emptyState(t("playerStatsUnavailable"));
+  const officialUrl = leagueId === "israel" && player.id
+    ? `https://basket.co.il/Player.asp?PlayerId=${encodeURIComponent(player.id)}`
+    : "";
+
+  els.gameDialog.classList.add("team-profile-dialog");
+  els.gameDialog.classList.remove("has-winner");
+  els.gameDialog.querySelector(".eyebrow span[data-i18n]").textContent = t("playerProfile");
+  els.gameDialogTitle.textContent = player.name;
+  els.gameDialogContent.innerHTML = `
+    <div class="player-profile">
+      <button class="player-profile-back" type="button" data-player-back>${escapeHtml(t("backToRoster"))}</button>
+      <header class="player-profile-overview">
+        ${player.image
+          ? `<img class="player-profile-photo" src="${escapeHtml(player.image)}" alt="" loading="lazy">`
+          : `<span class="player-profile-photo is-empty" aria-hidden="true">#</span>`}
+        <div class="player-profile-facts">
+          ${facts.map((fact) => `<div><span>${escapeHtml(fact.label)}</span><strong>${escapeHtml(fact.value)}</strong></div>`).join("")}
+        </div>
+      </header>
+      <section class="team-profile-section">
+        <h3>${escapeHtml(t("playerSeasonStats"))}</h3>
+        ${statsHtml}
+      </section>
+      ${officialUrl ? `<a class="player-official-link" href="${escapeHtml(officialUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("officialPlayerProfile"))} ↗</a>` : ""}
+    </div>
+  `;
+}
+
+async function loadPlayerProfile(profile, requestId) {
+  const statsResult = (await Promise.allSettled([fetchPlayerStats(profile.player, profile.leagueId)]))[0];
+  if (requestId !== playerProfileRequestId || activePlayerProfile?.key !== profile.key) return;
+  if (statsResult.status === "rejected") {
+    console.error(`Failed to load player stats for ${profile.player.name}:`, statsResult.reason);
+  }
+  profile.statsResult = statsResult;
+  renderPlayerProfile(profile, statsResult);
+}
+
+function showPlayerDialog(key) {
+  const details = playerDetailsByKey.get(key);
+  if (!details || !activeTeamProfile) return;
+  activeGameDetail = null;
+  activePlayerProfile = { ...details, key, statsResult: null };
+  const requestId = ++playerProfileRequestId;
+  renderPlayerProfileLoading(activePlayerProfile.player);
+  loadPlayerProfile(activePlayerProfile, requestId);
+}
+
+function returnToTeamRoster() {
+  if (!activeTeamProfile) return;
+  activePlayerProfile = null;
+  playerProfileRequestId += 1;
+  if (activeTeamProfile.results) {
+    renderTeamProfile(activeTeamProfile, activeTeamProfile.results);
+    return;
+  }
+  renderTeamProfileLoading(activeTeamProfile);
+  loadTeamProfile(activeTeamProfile, ++teamProfileRequestId);
+}
+
+async function fetchIsraelGameVenue(game) {
+  if (!/^\d+$/.test(String(game.id || ""))) return "";
+  const url = `${ISRAEL_GAME_PROXY_URL}${encodeURIComponent(game.id)}&lang=en`;
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`Winner League game details unavailable (${response.status})`);
+  const text = await response.text();
+  return text.match(/^#{1,6}\s+([^,\r\n]+),\s*(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/im)?.[1]?.trim() || "";
+}
+
+async function loadIsraelGameVenue(details, requestId) {
+  try {
+    const venue = await fetchIsraelGameVenue(details.game);
+    if (!venue || requestId !== gameVenueRequestId || activeGameDetail !== details) return;
+    details.game.venue = venue;
+    renderGameDialog(details.game, details.leagueId);
+  } catch (error) {
+    console.error(`Failed to load game arena for ${details.game.id}:`, error);
+  }
 }
 
 function showTeamDialog(key) {
   const profile = teamDetailsByKey.get(key);
   if (!profile) return;
   activeGameDetail = null;
+  activePlayerProfile = null;
+  playerProfileRequestId += 1;
+  gameVenueRequestId += 1;
   activeTeamProfile = { ...profile, key };
   const requestId = ++teamProfileRequestId;
   renderTeamProfileLoading(activeTeamProfile);
@@ -1660,13 +1953,20 @@ function showGameDialog(key) {
   const details = gameDetailsByKey.get(key);
   if (!details) return;
   activeTeamProfile = null;
+  activePlayerProfile = null;
   teamProfileRequestId += 1;
+  playerProfileRequestId += 1;
+  gameVenueRequestId += 1;
   activeGameDetail = details;
   renderGameDialog(details.game, details.leagueId);
   if (!els.gameDialog.open) els.gameDialog.showModal();
+  if (details.leagueId === "israel" && !details.game.venue) {
+    loadIsraelGameVenue(details, gameVenueRequestId);
+  }
 }
 
 function activateGameCard(event) {
+  if (event.target.closest("[data-game-venue-link]")) return;
   const teamTrigger = event.target.closest("[data-team-key]");
   if (teamTrigger && event.currentTarget.contains(teamTrigger)) {
     showTeamDialog(teamTrigger.dataset.teamKey);
@@ -2024,6 +2324,16 @@ els.standingsPanel.addEventListener("click", (event) => {
 els.gameDialogClose.addEventListener("click", () => els.gameDialog.close());
 els.gameDialog.addEventListener("click", (event) => {
   if (event.target === els.gameDialog) els.gameDialog.close();
+  const playerBack = event.target.closest("[data-player-back]");
+  if (playerBack && els.gameDialog.contains(playerBack)) {
+    returnToTeamRoster();
+    return;
+  }
+  const playerTrigger = event.target.closest("[data-player-key]");
+  if (playerTrigger && els.gameDialog.contains(playerTrigger)) {
+    showPlayerDialog(playerTrigger.dataset.playerKey);
+    return;
+  }
   const teamTrigger = event.target.closest("[data-team-key]");
   if (teamTrigger && els.gameDialog.contains(teamTrigger)) showTeamDialog(teamTrigger.dataset.teamKey);
 });
@@ -2035,7 +2345,10 @@ els.gameDialog.addEventListener("keydown", (event) => {
 els.gameDialog.addEventListener("close", () => {
   activeGameDetail = null;
   activeTeamProfile = null;
+  activePlayerProfile = null;
   teamProfileRequestId += 1;
+  playerProfileRequestId += 1;
+  gameVenueRequestId += 1;
   els.gameDialog.classList.remove("has-winner", "team-profile-dialog");
 });
 
