@@ -232,19 +232,10 @@
         <label class="nickname-label" for="nickname-input" data-i18n="nicknameInputLabel">הכינוי שיוצג באפליקציה</label>
         <input class="nickname-input" id="nickname-input" type="text" maxlength="32" autocomplete="nickname"
           placeholder="הקלידו כינוי" data-i18n-placeholder="nicknamePlaceholder" required disabled>
-        <p class="nickname-note" data-i18n="nicknamePrivacyNote">הכינוי יישמר בדפדפן הזה ויופיע ברשימת המשתמשים של מנהל האפליקציה.</p>
+        <p class="nickname-note" data-i18n="nicknamePrivacyNote">הכינוי יישמר בדפדפן הזה ולא יוצג למשתמשים אחרים.</p>
         <button class="nickname-action-button" id="nickname-save" type="submit" data-i18n="saveNickname" disabled>שמירת כינוי</button>
         <p class="nickname-status" id="nickname-status" role="status" aria-live="polite"></p>
       </form>
-      <div class="nickname-manager">
-        <button class="nickname-action-button is-secondary" id="nickname-manager-button" type="button"
-          data-i18n="nicknameManagerButton" disabled>ניהול משתמשים</button>
-        <section class="nickname-manager-results" id="nickname-manager-results" aria-live="polite" hidden>
-          <h3 data-i18n="nicknameManagerHeading">כינויי המשתמשים</h3>
-          <p class="nickname-status" id="nickname-manager-status"></p>
-          <ol class="nickname-list" id="nickname-list"></ol>
-        </section>
-      </div>
     </dialog>
     <dialog class="install-help-dialog" id="install-help-dialog" aria-labelledby="install-help-title">
       <button class="game-dialog-close" id="install-help-close" type="button" aria-label="Close">×</button>

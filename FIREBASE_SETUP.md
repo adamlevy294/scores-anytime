@@ -1,8 +1,7 @@
 # Firebase setup
 
-Firebase powers anonymous nickname profiles, the manager-only nickname list,
-and optional team push notifications. The app has no user directory until
-Firebase is configured and the backend is deployed.
+Firebase powers anonymous nickname profiles and optional team push
+notifications. Nicknames are private to each browser account.
 
 Nickname profiles remain unavailable until Firebase web config and the backend
 are configured. Push alerts additionally require the web-push key. Firebase
@@ -16,9 +15,7 @@ service-account key belongs in this repository.
    Functions require a billing-enabled project; actual charges depend on
    Firebase usage and aren't guaranteed to be zero.
 3. Register a Web app and copy its Firebase web config.
-4. In **Authentication → Sign-in method**, enable **Anonymous** sign-in and
-   the **Google** provider. Nicknames use anonymous accounts; the manager signs
-   in with Google.
+4. In **Authentication → Sign-in method**, enable **Anonymous** sign-in.
 5. In **Authentication → Settings → Authorized domains**, add
    `adamlevy294.github.io`.
 6. Create a Firestore database.
@@ -34,22 +31,13 @@ Firebase Web app config and the VAPID public key are client-side values, not
 passwords. Never add a service-account JSON file, private key, or other server
 credential to the app or GitHub Pages.
 
-## Nicknames and manager access
+## Nicknames
 
-The nickname field stores only a user's chosen nickname in a separate
-`nicknames` collection. Firestore rules allow each user to read and update
-their own document, but not list the collection. A callable Cloud Function
-checks the signed-in Google email on the server and returns nicknames only; it
-does not expose emails, user IDs, or push tokens. Anonymous profiles are tied
-to the current browser and are not shared across devices.
-Exactly one verified Google account is authorized: the case-insensitive email
-match configured as `ADMIN_EMAIL` in the Functions environment. All other
-accounts are rejected by the server, and Firestore rules do not allow clients
-to list nickname documents.
-
-Copy `functions/.env.example` to `functions/.env` and set `ADMIN_EMAIL` to the
-manager's Google account email. Keep `functions/.env` private; it is ignored by
-Git. Deploy the Functions and Firestore rules:
+The nickname field stores a user's chosen nickname in a separate `nicknames`
+document keyed by their anonymous Firebase user ID. Firestore rules allow a
+user to read and update only their own nickname; no client or manager can list
+nickname documents. Nicknames stay tied to the current browser and are not
+shared across devices.
 
 Install the Firebase CLI, sign in with an account that can administer the
 project, and deploy the Functions and Firestore rules:
@@ -65,9 +53,8 @@ site to GitHub Pages** workflow from the Actions tab. That build injects the
 web config and a fresh service-worker cache version. Add the VAPID key as well
 to enable push.
 
-To view nicknames, open the nickname button and select **Manage users**, then
-sign in with the configured manager's Google account. To enable alerts, select
-**Enable team alerts** and allow notifications.
+To set a nickname, open the nickname button and save it. To enable alerts,
+select **Enable team alerts** and allow notifications.
 Each browser/device must opt in separately. To stop them, select the same
 button again or revoke the site's notification permission in browser settings.
 On iPhone/iPad, install the site to the Home Screen before enabling push.

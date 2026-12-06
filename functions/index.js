@@ -1,5 +1,4 @@
 const admin = require("firebase-admin");
-const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const logger = require("firebase-functions/logger");
 
@@ -322,26 +321,4 @@ exports.notifyFollowedTeams = onSchedule({
       }, { merge: true });
     }
   }
-});
-
-exports.listUserNicknames = onCall({ region: "us-central1" }, async (request) => {
-  if (!request.auth) {
-    throw new HttpsError("unauthenticated", "Sign in to view user nicknames.");
-  }
-  const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
-  if (!adminEmail) {
-    logger.error("ADMIN_EMAIL is not configured for nickname management.");
-    throw new HttpsError("failed-precondition", "Nickname management is not configured.");
-  }
-  const callerEmail = String(request.auth.token.email || "").trim().toLowerCase();
-  if (!callerEmail || request.auth.token.email_verified !== true || callerEmail !== adminEmail) {
-    throw new HttpsError("permission-denied", "Only the app manager can view user nicknames.");
-  }
-
-  const snapshot = await db.collection("nicknames").select("nickname").get();
-  const nicknames = snapshot.docs
-    .map((document) => document.get("nickname"))
-    .filter((value) => typeof value === "string" && value.trim())
-    .sort((first, second) => first.localeCompare(second));
-  return { nicknames };
 });

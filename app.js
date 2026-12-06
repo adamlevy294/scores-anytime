@@ -158,10 +158,6 @@ const els = {
   nicknameInput: document.getElementById("nickname-input"),
   nicknameSave: document.getElementById("nickname-save"),
   nicknameStatus: document.getElementById("nickname-status"),
-  nicknameManagerButton: document.getElementById("nickname-manager-button"),
-  nicknameManagerResults: document.getElementById("nickname-manager-results"),
-  nicknameManagerStatus: document.getElementById("nickname-manager-status"),
-  nicknameList: document.getElementById("nickname-list"),
   todayLabel: document.getElementById("today-label"),
   pageTitle: document.getElementById("page-title"),
   description: document.getElementById("league-description"),
@@ -219,20 +215,12 @@ const TEXT = {
     nicknameDialogTitle: "הכינוי שלי",
     nicknameInputLabel: "הכינוי שיוצג באפליקציה",
     nicknamePlaceholder: "הקלידו כינוי",
-    nicknamePrivacyNote: "הכינוי יישמר בדפדפן הזה ויופיע ברשימת המשתמשים של מנהל האפליקציה.",
+    nicknamePrivacyNote: "הכינוי יישמר בדפדפן הזה ולא יוצג למשתמשים אחרים.",
     saveNickname: "שמירת כינוי",
     nicknameSaved: "הכינוי נשמר",
     nicknameRequired: "הקלידו כינוי באורך של עד 32 תווים",
     nicknameSetupRequired: "שמירת כינויים עדיין לא הוגדרה. יש להשלים את הגדרת Firebase.",
     nicknameSaveError: "לא הצלחנו לשמור את הכינוי. נסו שוב.",
-    nicknameManagerButton: "ניהול משתמשים",
-    nicknameManagerLoading: "טוענים כינויים…",
-    nicknameManagerDenied: "אין לחשבון הזה הרשאה לראות את רשימת המשתמשים",
-    nicknameGoogleSetupRequired: "יש להפעיל כניסה ב-Google ולהוסיף את כתובת האתר ל-Firebase.",
-    nicknameManagerError: "לא הצלחנו לטעון את רשימת הכינויים",
-    nicknameManagerHeading: "כינויי המשתמשים",
-    nicknameManagerEmpty: "עדיין לא נשמרו כינויים",
-    nicknameManagerCount: "משתמשים",
     nicknameClose: "סגירה",
     installApp: "התקנת האפליקציה", installHelpTitle: "התקנת ScoresAnyTime",
     installHelpInstructions: "במחשב, פתחו את האתר ב-Chrome או ב-Edge. ב-Chrome: לחצו על סמל ההתקנה בקצה שורת הכתובת, או על ⋮ > שמירה ושיתוף > התקנת הדף כאפליקציה. ב-Edge: לחצו על ⋯ > אפליקציות > התקן אתר זה כאפליקציה. אם האפשרות לא מופיעה, רעננו את האתר ונסו לפתוח אותו ישירות ב-Chrome או ב-Edge. ב-iPhone או ב-iPad: לחצו על שיתוף ואז \"הוספה למסך הבית\".",
@@ -302,20 +290,12 @@ const TEXT = {
     nicknameDialogTitle: "My nickname",
     nicknameInputLabel: "Nickname shown in the app",
     nicknamePlaceholder: "Enter a nickname",
-    nicknamePrivacyNote: "Your nickname is saved in this browser and appears in the app manager's user list.",
+    nicknamePrivacyNote: "Your nickname is saved in this browser and isn't shown to other users.",
     saveNickname: "Save nickname",
     nicknameSaved: "Nickname saved",
     nicknameRequired: "Enter a nickname up to 32 characters",
     nicknameSetupRequired: "Nickname storage isn't configured yet. Firebase setup is required.",
     nicknameSaveError: "Couldn't save the nickname. Please try again.",
-    nicknameManagerButton: "Manage users",
-    nicknameManagerLoading: "Loading nicknames…",
-    nicknameManagerDenied: "This account isn't allowed to view the user list",
-    nicknameGoogleSetupRequired: "Enable Google sign-in and add this site to Firebase's authorized domains.",
-    nicknameManagerError: "Couldn't load the nickname list",
-    nicknameManagerHeading: "User nicknames",
-    nicknameManagerEmpty: "No nicknames have been saved yet",
-    nicknameManagerCount: "users",
     nicknameClose: "Close",
     installApp: "Install app", installHelpTitle: "Install ScoresAnyTime",
     installHelpInstructions: "On a computer, open the site in Chrome or Edge. In Chrome, click the install icon at the end of the address bar, or ⋮ > Save and share > Install page as app. In Edge, choose ⋯ > Apps > Install this site as an app. If you don't see the option, refresh the site and open it directly in Chrome or Edge. On iPhone or iPad, tap Share, then “Add to Home Screen.”",
@@ -465,7 +445,7 @@ function loadFirebaseScript(source) {
   });
 }
 
-async function initializeFirebase({ messaging = false, functions = false } = {}) {
+async function initializeFirebase({ messaging = false } = {}) {
   const config = getFirebaseConfig();
   if (!config) throw new Error("Firebase is not configured");
   const firebaseApi = () => typeof firebase === "undefined" ? null : firebase;
@@ -473,7 +453,6 @@ async function initializeFirebase({ messaging = false, functions = false } = {})
     ["firebase-app-compat.js", () => Boolean(firebaseApi()?.initializeApp)],
     ["firebase-auth-compat.js", () => Boolean(firebaseApi()?.auth)],
     ["firebase-firestore-compat.js", () => Boolean(firebaseApi()?.firestore)],
-    ...(functions ? [["firebase-functions-compat.js", () => Boolean(firebaseApi()?.functions)]] : []),
     ...(messaging ? [["firebase-messaging-compat.js", () => Boolean(firebaseApi()?.messaging)]] : [])
   ];
   for (const [sdk, isLoaded] of sdkLoaders) {
@@ -555,11 +534,7 @@ async function openNicknameDialog() {
   els.nicknameDialog.showModal();
   els.nicknameInput.disabled = true;
   els.nicknameSave.disabled = true;
-  els.nicknameManagerButton.disabled = true;
   setNicknameStatus("");
-  els.nicknameManagerResults.hidden = true;
-  els.nicknameManagerStatus.textContent = "";
-  els.nicknameList.replaceChildren();
   if (!getFirebaseConfig()) {
     setNicknameStatus(t("nicknameSetupRequired"), true);
     return;
@@ -572,7 +547,6 @@ async function openNicknameDialog() {
     els.nicknameInput.value = nickname;
     els.nicknameInput.disabled = false;
     els.nicknameSave.disabled = false;
-    els.nicknameManagerButton.disabled = false;
     updateNicknameButton();
     els.nicknameInput.focus();
   } catch (error) {
@@ -604,63 +578,6 @@ async function saveNickname() {
     setNicknameStatus(getNicknameSetupMessage(error), true);
   } finally {
     els.nicknameSave.disabled = false;
-  }
-}
-
-async function loadManagerNicknames() {
-  els.nicknameManagerButton.disabled = true;
-  els.nicknameManagerResults.hidden = false;
-  els.nicknameManagerStatus.textContent = t("nicknameManagerLoading");
-  els.nicknameManagerStatus.classList.remove("is-error");
-  els.nicknameList.replaceChildren();
-  let managerAuth = null;
-  try {
-    const firebaseApi = typeof firebase === "undefined" ? null : firebase;
-    if (!firebaseApi?.apps.length) throw new Error("Firebase is not initialized");
-    const managerApp = firebaseApi.apps.find((app) => app.name === "nickname-manager")
-      || firebaseApi.initializeApp(getFirebaseConfig(), "nickname-manager");
-    managerAuth = managerApp.auth();
-    let signInPromise = null;
-    if (!managerAuth.currentUser || managerAuth.currentUser.isAnonymous) {
-      signInPromise = managerAuth.signInWithPopup(new firebaseApi.auth.GoogleAuthProvider());
-    }
-    await Promise.all([
-      signInPromise || Promise.resolve(),
-      initializeFirebase({ functions: true })
-    ]);
-    const listNicknames = managerApp.functions("us-central1").httpsCallable("listUserNicknames");
-    const result = await listNicknames();
-    const nicknames = Array.isArray(result.data?.nicknames) ? result.data.nicknames : [];
-    els.nicknameManagerStatus.textContent = nicknames.length ? `${nicknames.length} ${t("nicknameManagerCount")}` : t("nicknameManagerEmpty");
-    els.nicknameManagerStatus.classList.remove("is-error");
-    els.nicknameList.innerHTML = nicknames.map((value, index) => `
-      <li><span>${index + 1}</span><strong>${escapeHtml(value)}</strong></li>
-    `).join("");
-  } catch (error) {
-    console.error("Failed to load the manager nickname list:", error);
-    const denied = error.code === "functions/permission-denied";
-    const setupIncomplete = !getFirebaseConfig()
-      || error.code === "functions/failed-precondition"
-      || error.code === "functions/not-found";
-    const googleSetupIncomplete = error.code === "auth/operation-not-allowed"
-      || error.code === "auth/unauthorized-domain";
-    if (denied && managerAuth) {
-      try {
-        await managerAuth.signOut();
-      } catch (signOutError) {
-        console.error("Failed to sign out the unauthorized manager account:", signOutError);
-      }
-    }
-    els.nicknameManagerStatus.textContent = denied
-      ? t("nicknameManagerDenied")
-      : googleSetupIncomplete
-        ? t("nicknameGoogleSetupRequired")
-        : setupIncomplete
-          ? t("nicknameSetupRequired")
-          : t("nicknameManagerError");
-    els.nicknameManagerStatus.classList.toggle("is-error", true);
-  } finally {
-    els.nicknameManagerButton.disabled = false;
   }
 }
 
@@ -2579,7 +2496,6 @@ els.nicknameForm.addEventListener("submit", (event) => {
   event.preventDefault();
   saveNickname();
 });
-els.nicknameManagerButton.addEventListener("click", loadManagerNicknames);
 els.notificationButton.addEventListener("click", () => {
   if (notificationToken) disableTeamNotifications();
   else enableTeamNotifications();
