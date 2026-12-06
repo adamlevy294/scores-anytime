@@ -38,9 +38,11 @@ jobs:
           FIREBASE_VAPID_KEY: ${{ secrets.FIREBASE_VAPID_KEY }}
           ASSET_VERSION: ${{ github.sha }}
         run: |
-          if [ -n "$FIREBASE_WEB_CONFIG" ] && [ -n "$FIREBASE_VAPID_KEY" ]; then
-            printf 'self.SCORES_FIREBASE_CONFIG = %s;\nself.SCORES_FIREBASE_VAPID_KEY = "%s";\n' \
-              "$FIREBASE_WEB_CONFIG" "$FIREBASE_VAPID_KEY" > firebase-config.js
+          if [ -n "$FIREBASE_WEB_CONFIG" ]; then
+            printf 'self.SCORES_FIREBASE_CONFIG = %s;\n' "$FIREBASE_WEB_CONFIG" > firebase-config.js
+            if [ -n "$FIREBASE_VAPID_KEY" ]; then
+              printf 'self.SCORES_FIREBASE_VAPID_KEY = "%s";\n' "$FIREBASE_VAPID_KEY" >> firebase-config.js
+            fi
           fi
           sed -i "s/scores-anytime-shell-v11/scores-anytime-shell-${ASSET_VERSION}/" sw.js
           sed -i "s/5a56710/${ASSET_VERSION}/g" index.html sw.js

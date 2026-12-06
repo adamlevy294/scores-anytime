@@ -108,7 +108,8 @@ let notificationUser = null;
 let notificationToken = "";
 let notificationBusy = false;
 let notificationError = false;
-let firebaseSdkPromise = null;
+let nickname = "";
+const firebaseSdkPromises = new Map();
 
 const els = {
   leagueList: document.getElementById("league-list"),
@@ -121,6 +122,17 @@ const els = {
   teamSearchResults: document.getElementById("team-search-results"),
   followedTeamList: document.getElementById("followed-team-list"),
   notificationButton: document.getElementById("notification-button"),
+  nicknameButton: document.getElementById("nickname-button"),
+  nicknameDialog: document.getElementById("nickname-dialog"),
+  nicknameDialogClose: document.getElementById("nickname-dialog-close"),
+  nicknameForm: document.getElementById("nickname-form"),
+  nicknameInput: document.getElementById("nickname-input"),
+  nicknameSave: document.getElementById("nickname-save"),
+  nicknameStatus: document.getElementById("nickname-status"),
+  nicknameManagerButton: document.getElementById("nickname-manager-button"),
+  nicknameManagerResults: document.getElementById("nickname-manager-results"),
+  nicknameManagerStatus: document.getElementById("nickname-manager-status"),
+  nicknameList: document.getElementById("nickname-list"),
   todayLabel: document.getElementById("today-label"),
   pageTitle: document.getElementById("page-title"),
   description: document.getElementById("league-description"),
@@ -174,6 +186,25 @@ const TEXT = {
     notificationsOff: "הפעלת עדכונים לקבוצות",
     notificationsUnsupported: "הדפדפן לא תומך בעדכוני Push",
     notificationsFailed: "לא הצלחנו להפעיל התראות. בדקו את ההרשאות ונסו שוב.",
+    setNickname: "כינוי",
+    nicknameDialogTitle: "הכינוי שלי",
+    nicknameInputLabel: "הכינוי שיוצג באפליקציה",
+    nicknamePlaceholder: "הקלידו כינוי",
+    nicknamePrivacyNote: "הכינוי יישמר בדפדפן הזה ויופיע ברשימת המשתמשים של מנהל האפליקציה.",
+    saveNickname: "שמירת כינוי",
+    nicknameSaved: "הכינוי נשמר",
+    nicknameRequired: "הקלידו כינוי באורך של עד 32 תווים",
+    nicknameSetupRequired: "שמירת כינויים עדיין לא הוגדרה. יש להשלים את הגדרת Firebase.",
+    nicknameSaveError: "לא הצלחנו לשמור את הכינוי. נסו שוב.",
+    nicknameManagerButton: "ניהול משתמשים",
+    nicknameManagerLoading: "טוענים כינויים…",
+    nicknameManagerDenied: "אין לחשבון הזה הרשאה לראות את רשימת המשתמשים",
+    nicknameGoogleSetupRequired: "יש להפעיל כניסה ב-Google ולהוסיף את כתובת האתר ל-Firebase.",
+    nicknameManagerError: "לא הצלחנו לטעון את רשימת הכינויים",
+    nicknameManagerHeading: "כינויי המשתמשים",
+    nicknameManagerEmpty: "עדיין לא נשמרו כינויים",
+    nicknameManagerCount: "משתמשים",
+    nicknameClose: "סגירה",
     installApp: "התקנת האפליקציה", installHelpTitle: "התקנת ScoresAnyTime",
     installHelpInstructions: "במחשב, פתחו את האתר ב-Chrome או ב-Edge. ב-Chrome: לחצו על סמל ההתקנה בקצה שורת הכתובת, או על ⋮ > שמירה ושיתוף > התקנת הדף כאפליקציה. ב-Edge: לחצו על ⋯ > אפליקציות > התקן אתר זה כאפליקציה. אם האפשרות לא מופיעה, רעננו את האתר ונסו לפתוח אותו ישירות ב-Chrome או ב-Edge. ב-iPhone או ב-iPad: לחצו על שיתוף ואז \"הוספה למסך הבית\".",
     noteCaption: "תוצאות ולוח משחקים", season: "עונת 2026/27", refresh: "רענון",
@@ -238,6 +269,25 @@ const TEXT = {
     notificationsOff: "Enable team alerts",
     notificationsUnsupported: "Push notifications aren't supported in this browser",
     notificationsFailed: "Couldn't enable notifications. Check permissions and try again.",
+    setNickname: "Nickname",
+    nicknameDialogTitle: "My nickname",
+    nicknameInputLabel: "Nickname shown in the app",
+    nicknamePlaceholder: "Enter a nickname",
+    nicknamePrivacyNote: "Your nickname is saved in this browser and appears in the app manager's user list.",
+    saveNickname: "Save nickname",
+    nicknameSaved: "Nickname saved",
+    nicknameRequired: "Enter a nickname up to 32 characters",
+    nicknameSetupRequired: "Nickname storage isn't configured yet. Firebase setup is required.",
+    nicknameSaveError: "Couldn't save the nickname. Please try again.",
+    nicknameManagerButton: "Manage users",
+    nicknameManagerLoading: "Loading nicknames…",
+    nicknameManagerDenied: "This account isn't allowed to view the user list",
+    nicknameGoogleSetupRequired: "Enable Google sign-in and add this site to Firebase's authorized domains.",
+    nicknameManagerError: "Couldn't load the nickname list",
+    nicknameManagerHeading: "User nicknames",
+    nicknameManagerEmpty: "No nicknames have been saved yet",
+    nicknameManagerCount: "users",
+    nicknameClose: "Close",
     installApp: "Install app", installHelpTitle: "Install ScoresAnyTime",
     installHelpInstructions: "On a computer, open the site in Chrome or Edge. In Chrome, click the install icon at the end of the address bar, or ⋮ > Save and share > Install page as app. In Edge, choose ⋯ > Apps > Install this site as an app. If you don't see the option, refresh the site and open it directly in Chrome or Edge. On iPhone or iPad, tap Share, then “Add to Home Screen.”",
     noteCaption: "Scores & schedules", season: "2026/27 SEASON", refresh: "Refresh",
@@ -316,6 +366,8 @@ function setLanguage(language) {
   document.getElementById("language-button").textContent = language === "he" ? "EN" : "עברית";
   document.getElementById("language-button").setAttribute("aria-label", t("switchLanguage"));
   updateNotificationButton();
+  updateNicknameButton();
+  els.nicknameDialogClose.setAttribute("aria-label", t("nicknameClose"));
   document.getElementById("install-button").setAttribute("aria-label", t("installApp"));
   document.getElementById("install-help-close").setAttribute("aria-label", t("closeDetails"));
   els.teamSearchOpen.setAttribute("aria-label", t("searchTeams"));
@@ -363,10 +415,15 @@ function loadFollowedTeams() {
   }
 }
 
-function getFirebasePushConfig() {
+function getFirebaseConfig() {
   const config = window.SCORES_FIREBASE_CONFIG;
+  return config?.apiKey && config?.projectId ? config : null;
+}
+
+function getFirebasePushConfig() {
+  const config = getFirebaseConfig();
   const vapidKey = window.SCORES_FIREBASE_VAPID_KEY;
-  return config?.apiKey && config?.projectId && vapidKey ? { config, vapidKey } : null;
+  return config && vapidKey ? { config, vapidKey } : null;
 }
 
 function loadFirebaseScript(source) {
@@ -379,37 +436,203 @@ function loadFirebaseScript(source) {
   });
 }
 
-async function initializeFirebase() {
-  if (!getFirebasePushConfig()) {
-    throw new Error("Firebase push notifications are not configured");
-  }
+async function initializeFirebase({ messaging = false, functions = false } = {}) {
+  const config = getFirebaseConfig();
+  if (!config) throw new Error("Firebase is not configured");
   const firebaseApi = () => typeof firebase === "undefined" ? null : firebase;
   const sdkLoaders = [
     ["firebase-app-compat.js", () => Boolean(firebaseApi()?.initializeApp)],
     ["firebase-auth-compat.js", () => Boolean(firebaseApi()?.auth)],
     ["firebase-firestore-compat.js", () => Boolean(firebaseApi()?.firestore)],
-    ["firebase-messaging-compat.js", () => Boolean(firebaseApi()?.messaging)]
+    ...(functions ? [["firebase-functions-compat.js", () => Boolean(firebaseApi()?.functions)]] : []),
+    ...(messaging ? [["firebase-messaging-compat.js", () => Boolean(firebaseApi()?.messaging)]] : [])
   ];
-  if (sdkLoaders.some(([, isLoaded]) => !isLoaded())) {
-    if (!firebaseSdkPromise) {
-      firebaseSdkPromise = (async () => {
-        const sdkBase = "https://www.gstatic.com/firebasejs/11.10.0";
-        for (const [sdk, isLoaded] of sdkLoaders) {
-          if (!isLoaded()) await loadFirebaseScript(`${sdkBase}/${sdk}`);
-        }
-      })();
+  for (const [sdk, isLoaded] of sdkLoaders) {
+    if (isLoaded()) continue;
+    let loading = firebaseSdkPromises.get(sdk);
+    if (!loading) {
+      loading = loadFirebaseScript(`https://www.gstatic.com/firebasejs/11.10.0/${sdk}`);
+      firebaseSdkPromises.set(sdk, loading);
     }
     try {
-      await firebaseSdkPromise;
+      await loading;
     } catch (error) {
-      firebaseSdkPromise = null;
+      firebaseSdkPromises.delete(sdk);
       throw error;
     }
+    if (!isLoaded()) {
+      firebaseSdkPromises.delete(sdk);
+      throw new Error(`Firebase SDK did not initialize: ${sdk}`);
+    }
   }
-  if (sdkLoaders.some(([, isLoaded]) => !isLoaded())) throw new Error("Firebase SDK did not initialize");
-  const { config } = getFirebasePushConfig();
   if (!firebase.apps.length) firebase.initializeApp(config);
   return firebase;
+}
+
+function updateNicknameButton() {
+  const label = nickname || t("setNickname");
+  els.nicknameButton.querySelector("[data-nickname-button-label]").textContent = label;
+  els.nicknameButton.setAttribute("aria-label", nickname ? `${t("setNickname")}: ${nickname}` : t("setNickname"));
+  els.nicknameButton.title = nickname || t("setNickname");
+}
+
+function setNicknameStatus(message, isError = false) {
+  els.nicknameStatus.textContent = message;
+  els.nicknameStatus.classList.toggle("is-error", isError);
+}
+
+function waitForAuthState(auth) {
+  return new Promise((resolve, reject) => {
+    let unsubscribe = () => {};
+    unsubscribe = auth.onAuthStateChanged((user) => {
+      unsubscribe();
+      resolve(user);
+    }, (error) => {
+      unsubscribe();
+      reject(error);
+    });
+  });
+}
+
+function getNicknameSetupMessage(error) {
+  const setupError = !getFirebaseConfig()
+    || error?.code === "auth/operation-not-allowed"
+    || error?.code === "permission-denied";
+  return setupError ? t("nicknameSetupRequired") : t("nicknameSaveError");
+}
+
+async function getNicknameUser(firebaseApi) {
+  const auth = firebaseApi.auth();
+  const user = auth.currentUser || await waitForAuthState(auth);
+  if (user) return user;
+  return (await auth.signInAnonymously()).user;
+}
+
+async function restoreSavedNickname() {
+  if (!getFirebaseConfig()) return;
+  try {
+    const firebaseApi = await initializeFirebase();
+    const user = await waitForAuthState(firebaseApi.auth());
+    if (!user) return;
+    const snapshot = await firebaseApi.firestore().collection("nicknames").doc(user.uid).get();
+    nickname = snapshot.data()?.nickname || "";
+    updateNicknameButton();
+  } catch (error) {
+    console.error("Failed to restore the user's nickname:", error);
+  }
+}
+
+async function openNicknameDialog() {
+  els.nicknameDialog.showModal();
+  els.nicknameInput.disabled = true;
+  els.nicknameSave.disabled = true;
+  els.nicknameManagerButton.disabled = true;
+  setNicknameStatus("");
+  els.nicknameManagerResults.hidden = true;
+  els.nicknameManagerStatus.textContent = "";
+  els.nicknameList.replaceChildren();
+  if (!getFirebaseConfig()) {
+    setNicknameStatus(t("nicknameSetupRequired"), true);
+    return;
+  }
+  try {
+    const firebaseApi = await initializeFirebase();
+    const user = await getNicknameUser(firebaseApi);
+    const snapshot = await firebaseApi.firestore().collection("nicknames").doc(user.uid).get();
+    nickname = snapshot.data()?.nickname || "";
+    els.nicknameInput.value = nickname;
+    els.nicknameInput.disabled = false;
+    els.nicknameSave.disabled = false;
+    els.nicknameManagerButton.disabled = false;
+    updateNicknameButton();
+    els.nicknameInput.focus();
+  } catch (error) {
+    console.error("Failed to load the user's nickname:", error);
+    setNicknameStatus(getNicknameSetupMessage(error), true);
+  }
+}
+
+async function saveNickname() {
+  const value = els.nicknameInput.value.trim();
+  if (!value || value.length > 32) {
+    setNicknameStatus(t("nicknameRequired"), true);
+    return;
+  }
+  els.nicknameSave.disabled = true;
+  setNicknameStatus("");
+  try {
+    const firebaseApi = await initializeFirebase();
+    const user = await getNicknameUser(firebaseApi);
+    await firebaseApi.firestore().collection("nicknames").doc(user.uid).set({
+      nickname: value,
+      updatedAt: firebaseApi.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+    nickname = value;
+    updateNicknameButton();
+    setNicknameStatus(t("nicknameSaved"));
+  } catch (error) {
+    console.error("Failed to save the user's nickname:", error);
+    setNicknameStatus(getNicknameSetupMessage(error), true);
+  } finally {
+    els.nicknameSave.disabled = false;
+  }
+}
+
+async function loadManagerNicknames() {
+  els.nicknameManagerButton.disabled = true;
+  els.nicknameManagerResults.hidden = false;
+  els.nicknameManagerStatus.textContent = t("nicknameManagerLoading");
+  els.nicknameManagerStatus.classList.remove("is-error");
+  els.nicknameList.replaceChildren();
+  let managerAuth = null;
+  try {
+    const firebaseApi = typeof firebase === "undefined" ? null : firebase;
+    if (!firebaseApi?.apps.length) throw new Error("Firebase is not initialized");
+    const managerApp = firebaseApi.apps.find((app) => app.name === "nickname-manager")
+      || firebaseApi.initializeApp(getFirebaseConfig(), "nickname-manager");
+    managerAuth = managerApp.auth();
+    let signInPromise = null;
+    if (!managerAuth.currentUser || managerAuth.currentUser.isAnonymous) {
+      signInPromise = managerAuth.signInWithPopup(new firebaseApi.auth.GoogleAuthProvider());
+    }
+    await Promise.all([
+      signInPromise || Promise.resolve(),
+      initializeFirebase({ functions: true })
+    ]);
+    const listNicknames = managerApp.functions("us-central1").httpsCallable("listUserNicknames");
+    const result = await listNicknames();
+    const nicknames = Array.isArray(result.data?.nicknames) ? result.data.nicknames : [];
+    els.nicknameManagerStatus.textContent = nicknames.length ? `${nicknames.length} ${t("nicknameManagerCount")}` : t("nicknameManagerEmpty");
+    els.nicknameManagerStatus.classList.remove("is-error");
+    els.nicknameList.innerHTML = nicknames.map((value, index) => `
+      <li><span>${index + 1}</span><strong>${escapeHtml(value)}</strong></li>
+    `).join("");
+  } catch (error) {
+    console.error("Failed to load the manager nickname list:", error);
+    const denied = error.code === "functions/permission-denied";
+    const setupIncomplete = !getFirebaseConfig()
+      || error.code === "functions/failed-precondition"
+      || error.code === "functions/not-found";
+    const googleSetupIncomplete = error.code === "auth/operation-not-allowed"
+      || error.code === "auth/unauthorized-domain";
+    if (denied && managerAuth) {
+      try {
+        await managerAuth.signOut();
+      } catch (signOutError) {
+        console.error("Failed to sign out the unauthorized manager account:", signOutError);
+      }
+    }
+    els.nicknameManagerStatus.textContent = denied
+      ? t("nicknameManagerDenied")
+      : googleSetupIncomplete
+        ? t("nicknameGoogleSetupRequired")
+        : setupIncomplete
+          ? t("nicknameSetupRequired")
+          : t("nicknameManagerError");
+    els.nicknameManagerStatus.classList.toggle("is-error", true);
+  } finally {
+    els.nicknameManagerButton.disabled = false;
+  }
 }
 
 function updateNotificationButton() {
@@ -447,8 +670,8 @@ async function saveNotificationPreferences() {
 async function restoreNotificationRegistration() {
   if (!getFirebasePushConfig()) return;
   try {
-    const firebaseApi = await initializeFirebase();
-    notificationUser = firebaseApi.auth().currentUser;
+    const firebaseApi = await initializeFirebase({ messaging: true });
+    notificationUser = await waitForAuthState(firebaseApi.auth());
     if (!notificationUser) return;
     const snapshot = await firebaseApi.firestore().collection("users").doc(notificationUser.uid).get();
     notificationToken = snapshot.data()?.pushToken || "";
@@ -472,7 +695,7 @@ async function enableTeamNotifications() {
     }
     const permission = await Notification.requestPermission();
     if (permission !== "granted") throw new Error(`Notification permission is ${permission}`);
-    const firebaseApi = await initializeFirebase();
+    const firebaseApi = await initializeFirebase({ messaging: true });
     const authResult = firebaseApi.auth().currentUser
       ? { user: firebaseApi.auth().currentUser }
       : await firebaseApi.auth().signInAnonymously();
@@ -499,7 +722,7 @@ async function disableTeamNotifications() {
   notificationBusy = true;
   updateNotificationButton();
   try {
-    const firebaseApi = await initializeFirebase();
+    const firebaseApi = await initializeFirebase({ messaging: true });
     if (notificationUser) {
       await firebaseApi.firestore().collection("users").doc(notificationUser.uid).set({
         pushToken: firebaseApi.firestore.FieldValue.delete(),
@@ -2275,6 +2498,16 @@ els.conferenceStandingsButton.addEventListener("click", () => {
 document.getElementById("language-button").addEventListener("click", () => {
   setLanguage(activeLanguage === "he" ? "en" : "he");
 });
+els.nicknameButton.addEventListener("click", openNicknameDialog);
+els.nicknameDialogClose.addEventListener("click", () => els.nicknameDialog.close());
+els.nicknameDialog.addEventListener("click", (event) => {
+  if (event.target === els.nicknameDialog) els.nicknameDialog.close();
+});
+els.nicknameForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  saveNickname();
+});
+els.nicknameManagerButton.addEventListener("click", loadManagerNicknames);
 els.notificationButton.addEventListener("click", () => {
   if (notificationToken) disableTeamNotifications();
   else enableTeamNotifications();
@@ -2356,4 +2589,5 @@ document.documentElement.dir = activeLanguage === "he" ? "rtl" : "ltr";
 renderLeagueButtons();
 setLeagueBackgroundLogo(activeLeague);
 setLanguage(activeLanguage);
+restoreSavedNickname();
 restoreNotificationRegistration();
