@@ -42,6 +42,10 @@ their own document, but not list the collection. A callable Cloud Function
 checks the signed-in Google email on the server and returns nicknames only; it
 does not expose emails, user IDs, or push tokens. Anonymous profiles are tied
 to the current browser and are not shared across devices.
+Exactly one verified Google account is authorized: the case-insensitive email
+match configured as `ADMIN_EMAIL` in the Functions environment. All other
+accounts are rejected by the server, and Firestore rules do not allow clients
+to list nickname documents.
 
 Copy `functions/.env.example` to `functions/.env` and set `ADMIN_EMAIL` to the
 manager's Google account email. Keep `functions/.env` private; it is ignored by

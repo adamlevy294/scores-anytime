@@ -50,6 +50,35 @@ const ESPN_PLAYER_STATS_URL = "https://site.web.api.espn.com/apis/common/v3/spor
 const ISRAEL_TEAM_PROXY_URL = "https://r.jina.ai/http://basket.co.il/team.asp?TeamId=";
 const ISRAEL_PLAYER_PROXY_URL = "https://r.jina.ai/http://basket.co.il/Player.asp?PlayerId=";
 const ISRAEL_GAME_PROXY_URL = "https://r.jina.ai/http://basket.co.il/game-zone.asp?GameId=";
+const EUROLEAGUE_VENUE_CITIES = {
+  "ACCOR ARENA": "Paris",
+  "ARENA 8888 SOFIA": "Sofia",
+  "SPYROS KYPRIANOU ATHLETIC CENTER": "Limassol",
+  "TURKCELL BASKETBALL DEVELOPMENT CENTER": "Istanbul"
+};
+const ISRAEL_TEAM_CITIES = {
+  "beer sheva/dimona": "Beer Sheva",
+  "bnei herzliya": "Herzliya",
+  "hapoel eilat": "Eilat",
+  "hapoel galil elion": "Kfar Blum",
+  "hapoel haemek": "Gan Ner",
+  "hapoel holon": "Holon",
+  "hapoel jerusalem": "Jerusalem",
+  "hapoel tel-aviv": "Tel Aviv",
+  "ironi kiryat ata": "Kiryat Ata",
+  "m. rishon": "Rishon LeZion",
+  "maccabi ashdod": "Ashdod",
+  "maccabi ramat gan": "Ramat Gan",
+  "maccabi tel-aviv": "Tel Aviv",
+  "ness ziona": "Ness Ziona"
+};
+const ISRAEL_ARENA_CITIES = {
+  "hakiriya arena": "Ashdod",
+  "kfar blum": "Kfar Blum",
+  "gan ner": "Gan Ner",
+  "menorah mivtachim arena": "Tel Aviv",
+  "shlomo group arena": "Tel Aviv"
+};
 const STANDINGS_URLS = {
   nba: "https://site.api.espn.com/apis/v2/sports/basketball/nba/standings?season=2027",
   euroleague: "https://r.jina.ai/http://api-live.euroleague.net/v1/standings?seasonCode=E2026",
@@ -230,7 +259,7 @@ const TEXT = {
     playerStatsUnavailable: "אין נתוני ממוצעים זמינים כרגע",
     playerStatsError: "לא הצלחנו לטעון נתוני שחקן",
     backToRoster: "חזרה לסגל", officialPlayerProfile: "פרופיל השחקן באתר הליגה",
-    viewMap: "מפה", arena: "אולם",
+    viewMap: "מפה", arena: "אולם", city: "עיר",
     guard: "גארד", forward: "פורוורד", center: "סנטר",
     guardForward: "גארד / פורוורד", forwardCenter: "פורוורד / סנטר",
     pointGuard: "רכז", shootingGuard: "קלע",
@@ -313,7 +342,7 @@ const TEXT = {
     playerStatsUnavailable: "No season averages are available right now",
     playerStatsError: "Couldn't load player details",
     backToRoster: "Back to roster", officialPlayerProfile: "Official player profile",
-    viewMap: "Map", arena: "Arena",
+    viewMap: "Map", arena: "Arena", city: "City",
     guard: "Guard", forward: "Forward", center: "Center",
     guardForward: "Guard / Forward", forwardCenter: "Forward / Center",
     pointGuard: "Point guard", shootingGuard: "Shooting guard",
@@ -885,6 +914,33 @@ function teamName(team) {
   return activeLanguage === "en" ? team.nameEn || team.name : team.name;
 }
 
+function cityFromVenueAddress(address) {
+  if (typeof address !== "string" || !address.trim()) return "";
+  const withoutCountry = address.trim().replace(
+    /\s*(?:,|\s+-\s*)\s*(?:France|Serbia|Bulgaria|Germany|Spain|Italy|Greece|United Arab Emirates|Türkiye|Turkiye)\s*$/i,
+    ""
+  );
+  const parts = withoutCountry.split(/,|\s+-\s*/).map((part) => part.trim()).filter(Boolean);
+  let city = parts.pop() || "";
+  if (/^\d{4,6}$/.test(city) && parts.length) city = parts.pop();
+  return city.replace(/^\d{4,6}\s+/, "").replace(/\s+\d{4,6}$/, "").trim();
+}
+
+function euroleagueVenueCity(venue) {
+  const knownCity = EUROLEAGUE_VENUE_CITIES[String(venue?.name || "").trim().toUpperCase()];
+  const addressCity = typeof venue?.address === "string"
+    ? cityFromVenueAddress(venue.address)
+    : venue?.address?.city || "";
+  return venue?.city || knownCity || addressCity || "";
+}
+
+function israelGameCity(game, venue) {
+  const venueCity = ISRAEL_ARENA_CITIES[String(venue || "").trim().toLowerCase()];
+  const feedCity = game.city || game.venue?.city || game.venue?.address?.city || "";
+  const teamCity = ISRAEL_TEAM_CITIES[String(game.team_name_eng_1 || "").trim().toLowerCase()];
+  return feedCity || venueCity || teamCity || "";
+}
+
 function normalizeEspnEvent(event) {
   const competition = event.competitions?.[0];
   const competitors = competition?.competitors || [];
@@ -924,6 +980,7 @@ function normalizeEspnEvent(event) {
       score: state === "pre" ? "" : away.score?.displayValue ?? away.score ?? ""
     },
     venue: competition.venue?.fullName || "",
+    city: competition.venue?.address?.city || competition.venue?.city || "",
     homeWinner: Boolean(home.winner),
     awayWinner: Boolean(away.winner)
   };
@@ -941,6 +998,7 @@ function normalizeIsraelGame(game) {
     && (homeScore > 0 || awayScore > 0);
   const hasScore = isLive || hasRecordedScore;
   const isFinal = !isLive && hasRecordedScore;
+  const venue = game.venue?.name || game.arena || game.court || game.stadium || "";
   return {
     id: game.id,
     liveStatsId,
@@ -964,7 +1022,8 @@ function normalizeIsraelGame(game) {
       logo: game.team_icon_2,
       score: hasScore && Number.isFinite(awayScore) ? String(awayScore) : ""
     },
-    venue: game.venue?.name || game.arena || game.court || game.stadium || "",
+    venue,
+    city: israelGameCity(game, venue),
     homeWinner: isFinal && homeScore > awayScore,
     awayWinner: isFinal && awayScore > homeScore
   };
@@ -1011,6 +1070,7 @@ function normalizeEuroleagueGame(game) {
       score: showScore && Number.isFinite(awayScore) ? String(awayScore) : ""
     },
     venue: game.venue?.name || "",
+    city: euroleagueVenueCity(game.venue),
     homeWinner: isFinal && homeScore > awayScore,
     awayWinner: isFinal && awayScore > homeScore
   };
@@ -1642,10 +1702,21 @@ function statusLabel(game) {
   return `<span class="game-status">${escapeHtml(t("notStarted"))}</span>`;
 }
 
-function venueLink(venue, extraClass = "") {
-  if (!venue) return "";
-  const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue)}`;
-  return `<a class="game-venue-link${extraClass ? ` ${extraClass}` : ""}" data-game-venue-link href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(`${t("arena")}: ${venue}. ${t("viewMap")}`)}"><span>${escapeHtml(venue)}</span><span aria-hidden="true">↗</span></a>`;
+function venueLink(game, extraClass = "") {
+  const venue = String(game.venue || "").trim();
+  const city = String(game.city || "").trim();
+  if (!venue && !city) return "";
+  const citySuffix = `(${city})`;
+  const venueName = city && venue.toLowerCase().endsWith(citySuffix.toLowerCase())
+    ? venue.slice(0, -citySuffix.length).trim()
+    : venue.toLowerCase() === city.toLowerCase() ? "" : venue;
+  const mapQuery = [venueName || venue, city].filter(Boolean).join(", ");
+  const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`;
+  const label = [
+    venueName && `${t("arena")}: ${venueName}`,
+    city && `${t("city")}: ${city}`
+  ].filter(Boolean).join(". ");
+  return `<a class="game-venue-link${extraClass ? ` ${extraClass}` : ""}" data-game-venue-link href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(`${label}. ${t("viewMap")}`)}">${venueName ? `<span class="game-venue-name">${escapeHtml(venueName)}</span>` : ""}${city ? `<span class="game-venue-city">${escapeHtml(`${t("city")}: ${city}`)}</span>` : ""}<span aria-hidden="true">↗</span></a>`;
 }
 
 function gameCard(game, leagueId) {
@@ -1656,14 +1727,14 @@ function gameCard(game, leagueId) {
     ? `<span class="game-time">${escapeHtml(game.time || t("noTime"))}</span>`
     : statusLabel(game);
   const date = weekView ? `<span class="game-extra">${escapeHtml(formatDay(game.date, { weekday: "short", day: "numeric", month: "short" }))}</span>` : "";
-  const extra = venueLink(game.venue, "game-extra");
   return `
     <article class="game-card" data-game-key="${escapeHtml(gameKey)}">
       <div class="game-teams">
         ${teamTrigger(game.home, leagueId, "game-team", `<span class="team-score${game.homeWinner ? " is-winner" : ""}">${homeScore}</span>`)}
         ${teamTrigger(game.away, leagueId, "game-team", `<span class="team-score${game.awayWinner ? " is-winner" : ""}">${awayScore}</span>`)}
       </div>
-      <div class="game-meta">${date}${meta}${extra}<button class="game-detail-open" type="button" aria-label="${escapeHtml(t("gameDetails"))}">↗ <span>${escapeHtml(t("gameDetails"))}</span></button></div>
+      <div class="game-meta">${date}${meta}<button class="game-detail-open" type="button" aria-label="${escapeHtml(t("gameDetails"))}">↗ <span>${escapeHtml(t("gameDetails"))}</span></button></div>
+      ${venueLink(game, "game-location")}
     </article>
   `;
 }
@@ -1679,7 +1750,7 @@ function upcomingCard(game, leagueId) {
         <span class="upcoming-vs">${escapeHtml(t("vs"))}</span>
         ${teamTrigger(game.away, leagueId, "upcoming-team")}
       </div>
-      ${venueLink(game.venue, "upcoming-venue")}
+      ${venueLink(game, "upcoming-venue")}
       <button class="upcoming-detail-open" type="button">${escapeHtml(t("gameDetails"))} ↗</button>
     </article>
   `;
@@ -1874,7 +1945,7 @@ function renderGameDialog(game, leagueId) {
   const homeWinner = isFinal && Boolean(game.homeWinner);
   const awayWinner = isFinal && Boolean(game.awayWinner);
   const status = game.status === "final" ? t("final") : game.status === "live" ? t("live") : t("notStarted");
-  const venue = venueLink(game.venue);
+  const venue = venueLink(game);
 
   els.gameDialog.classList.remove("team-profile-dialog");
   els.gameDialog.classList.toggle("has-winner", homeWinner || awayWinner);
@@ -1957,7 +2028,7 @@ function renderTeamUpcomingGames(games, team, leagueId) {
               <time>${escapeHtml(game.time || t("noTimeUpcoming"))}</time>
             </div>
             ${teamTrigger(opponent, leagueId, "team-next-game-opponent", `<span>${escapeHtml(isHome ? t("homeGame") : t("awayGame"))}</span>`)}
-            ${venueLink(game.venue, "team-next-game-venue")}
+            ${venueLink(game, "team-next-game-venue")}
           </article>
         `;
       }).join("")}
@@ -2151,6 +2222,7 @@ async function loadIsraelGameVenue(details, requestId) {
     const venue = await fetchIsraelGameVenue(details.game);
     if (!venue || requestId !== gameVenueRequestId || activeGameDetail !== details) return;
     details.game.venue = venue;
+    details.game.city = ISRAEL_ARENA_CITIES[venue.trim().toLowerCase()] || details.game.city;
     renderGameDialog(details.game, details.leagueId);
   } catch (error) {
     console.error(`Failed to load game arena for ${details.game.id}:`, error);

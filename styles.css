@@ -328,10 +328,12 @@ h1 span { color: var(--accent); }
 .game-status.is-final { color: #7e8578; }
 .game-time { color: #e0e3da; direction: ltr; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .game-extra { color: #73796e; font-size: 9px; }
-.game-venue-link { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: #9da58f; font-size: 9px; }
-.game-venue-link span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-venue-link { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; color: #9da58f; font-size: 9px; }
+.game-venue-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-venue-city { flex: 0 0 auto; white-space: nowrap; }
 .game-venue-link:hover, .game-venue-link:focus-visible { color: var(--accent); }
 .game-venue-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.game-location { grid-column: 1 / -1; justify-self: start; width: 100%; }
 .upcoming-venue { margin-top: 8px; }
 .game-card, .upcoming-card { cursor: pointer; transition: border-color .18s ease, background .18s ease; }
 .game-card:hover, .upcoming-card:hover { border-color: #46513a; background: rgba(27,31,25,.88); }
