@@ -1018,7 +1018,6 @@ async function fetchEuroleagueRoster(team) {
         detail: person.height ? `${person.height} cm` : "",
         image: player.images?.headshot || player.images?.action || "",
         dateOfBirth: person.birthDate || "",
-        birthplace: person.birthCountry?.name || "",
         nationality: person.country?.name || ""
       };
     }).filter((player) => player.name));
