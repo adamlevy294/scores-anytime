@@ -1,0 +1,32 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly([
+          "pushToken",
+          "notificationsEnabled",
+          "followedTeams",
+          "updatedAt"
+        ])
+        && (!("pushToken" in request.resource.data)
+          || (request.resource.data.pushToken is string
+            && request.resource.data.pushToken.size() <= 4096))
+        && (!("notificationsEnabled" in request.resource.data)
+          || request.resource.data.notificationsEnabled is bool)
+        && (!("followedTeams" in request.resource.data)
+          || (request.resource.data.followedTeams is list
+            && request.resource.data.followedTeams.size() <= 100))
+        && (!("updatedAt" in request.resource.data)
+          || request.resource.data.updatedAt is timestamp);
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    match /notificationState/{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

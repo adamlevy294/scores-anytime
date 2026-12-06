@@ -1,9 +1,39 @@
-const CACHE_NAME = "scores-anytime-shell-v9";
+importScripts("./firebase-config.js");
+
+if (self.SCORES_FIREBASE_CONFIG?.apiKey) {
+  importScripts(
+    "https://www.gstatic.com/firebasejs/11.10.0/firebase-app-compat.js",
+    "https://www.gstatic.com/firebasejs/11.10.0/firebase-messaging-compat.js"
+  );
+  firebase.initializeApp(self.SCORES_FIREBASE_CONFIG);
+  const messaging = firebase.messaging();
+  messaging.onBackgroundMessage((payload) => {
+    const data = payload.data || {};
+    self.registration.showNotification(data.title || "ScoresAnyTime", {
+      body: data.body || "",
+      icon: "./assets/icon-192.png",
+      badge: "./assets/icon-192.png",
+      data: { url: data.url || "./" }
+    });
+  });
+  self.addEventListener("notificationclick", (event) => {
+    event.notification.close();
+    const targetUrl = new URL(event.notification.data?.url || "./", self.location.origin).href;
+    event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      const client = clients.find((item) => item.url.startsWith(self.location.origin));
+      if (client) return client.navigate(targetUrl).then(() => client.focus());
+      return self.clients.openWindow(targetUrl);
+    }));
+  });
+}
+
+const CACHE_NAME = "scores-anytime-shell-v11";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./app.js?v=5a56709",
-  "./styles.css?v=5a56709",
+  "./app.js?v=5a56710",
+  "./styles.css?v=5a56710",
+  "./firebase-config.js",
   "./manifest.webmanifest",
   "./assets/icon.svg",
   "./assets/icon-192.png",

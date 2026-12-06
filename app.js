@@ -83,7 +83,8 @@ const teamSearchCatalogByKey = new Map();
 let followedTeams = loadFollowedTeams();
 let teamSearchRequestId = 0;
 let lastTeamSearchMatches = [];
-let activeLeague = "nba";
+const requestedLeague = new URLSearchParams(window.location.search).get("league");
+let activeLeague = requestedLeague && LEAGUES[requestedLeague] ? requestedLeague : "nba";
 let activeLanguage = localStorage.getItem("scoresAnyTimeLanguage") === "en" ? "en" : "he";
 let selectedDate = getIsraelDate();
 let weekView = false;
@@ -95,6 +96,11 @@ let teamProfileRequestId = 0;
 let refreshTimer;
 let latestRequest = 0;
 let deferredInstallPrompt = null;
+let notificationUser = null;
+let notificationToken = "";
+let notificationBusy = false;
+let notificationError = false;
+let firebaseSdkPromise = null;
 
 const els = {
   leagueList: document.getElementById("league-list"),
@@ -106,6 +112,7 @@ const els = {
   teamSearchLeague: document.getElementById("team-search-league"),
   teamSearchResults: document.getElementById("team-search-results"),
   followedTeamList: document.getElementById("followed-team-list"),
+  notificationButton: document.getElementById("notification-button"),
   todayLabel: document.getElementById("today-label"),
   pageTitle: document.getElementById("page-title"),
   description: document.getElementById("league-description"),
@@ -154,6 +161,11 @@ const TEXT = {
     teamSearchPrompt: "הקלידו שם כדי לחפש קבוצות", loadingTeams: "מחפשים קבוצות…",
     followedEmpty: "עדיין לא עוקבים אחרי קבוצות",
     teamSearchError: "לא הצלחנו לטעון קבוצות מהליגה", followSaveError: "לא הצלחנו לשמור את המעקב",
+    notificationsEnable: "הפעלת עדכונים לקבוצות",
+    notificationsOn: "עדכוני קבוצות פעילים",
+    notificationsOff: "הפעלת עדכונים לקבוצות",
+    notificationsUnsupported: "הדפדפן לא תומך בעדכוני Push",
+    notificationsFailed: "לא הצלחנו להפעיל התראות. בדקו את ההרשאות ונסו שוב.",
     installApp: "התקנת האפליקציה", installHelpTitle: "התקנת ScoresAnyTime",
     installHelpInstructions: "במחשב, פתחו את האתר ב-Chrome או ב-Edge. ב-Chrome: לחצו על סמל ההתקנה בקצה שורת הכתובת, או על ⋮ > שמירה ושיתוף > התקנת הדף כאפליקציה. ב-Edge: לחצו על ⋯ > אפליקציות > התקן אתר זה כאפליקציה. אם האפשרות לא מופיעה, רעננו את האתר ונסו לפתוח אותו ישירות ב-Chrome או ב-Edge. ב-iPhone או ב-iPad: לחצו על שיתוף ואז \"הוספה למסך הבית\".",
     noteCaption: "תוצאות ולוח משחקים", season: "עונת 2026/27", refresh: "רענון",
@@ -201,6 +213,11 @@ const TEXT = {
     teamSearchPrompt: "Type a name to search for teams", loadingTeams: "Searching teams…",
     followedEmpty: "You aren't following any teams yet",
     teamSearchError: "Couldn't load teams for this league", followSaveError: "Couldn't save your followed teams",
+    notificationsEnable: "Enable team alerts",
+    notificationsOn: "Team alerts are on",
+    notificationsOff: "Enable team alerts",
+    notificationsUnsupported: "Push notifications aren't supported in this browser",
+    notificationsFailed: "Couldn't enable notifications. Check permissions and try again.",
     installApp: "Install app", installHelpTitle: "Install ScoresAnyTime",
     installHelpInstructions: "On a computer, open the site in Chrome or Edge. In Chrome, click the install icon at the end of the address bar, or ⋮ > Save and share > Install page as app. In Edge, choose ⋯ > Apps > Install this site as an app. If you don't see the option, refresh the site and open it directly in Chrome or Edge. On iPhone or iPad, tap Share, then “Add to Home Screen.”",
     noteCaption: "Scores & schedules", season: "2026/27 SEASON", refresh: "Refresh",
@@ -266,6 +283,7 @@ function setLanguage(language) {
   });
   document.getElementById("language-button").textContent = language === "he" ? "EN" : "עברית";
   document.getElementById("language-button").setAttribute("aria-label", t("switchLanguage"));
+  updateNotificationButton();
   document.getElementById("install-button").setAttribute("aria-label", t("installApp"));
   document.getElementById("install-help-close").setAttribute("aria-label", t("closeDetails"));
   els.teamSearchOpen.setAttribute("aria-label", t("searchTeams"));
@@ -307,6 +325,162 @@ function loadFollowedTeams() {
   } catch (error) {
     console.error("Failed to read followed teams from local storage:", error);
     return [];
+  }
+}
+
+function getFirebasePushConfig() {
+  const config = window.SCORES_FIREBASE_CONFIG;
+  const vapidKey = window.SCORES_FIREBASE_VAPID_KEY;
+  return config?.apiKey && config?.projectId && vapidKey ? { config, vapidKey } : null;
+}
+
+function loadFirebaseScript(source) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = source;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error(`Couldn't load Firebase SDK: ${source}`));
+    document.head.appendChild(script);
+  });
+}
+
+async function initializeFirebase() {
+  if (!getFirebasePushConfig()) {
+    throw new Error("Firebase push notifications are not configured");
+  }
+  const firebaseApi = () => typeof firebase === "undefined" ? null : firebase;
+  const sdkLoaders = [
+    ["firebase-app-compat.js", () => Boolean(firebaseApi()?.initializeApp)],
+    ["firebase-auth-compat.js", () => Boolean(firebaseApi()?.auth)],
+    ["firebase-firestore-compat.js", () => Boolean(firebaseApi()?.firestore)],
+    ["firebase-messaging-compat.js", () => Boolean(firebaseApi()?.messaging)]
+  ];
+  if (sdkLoaders.some(([, isLoaded]) => !isLoaded())) {
+    if (!firebaseSdkPromise) {
+      firebaseSdkPromise = (async () => {
+        const sdkBase = "https://www.gstatic.com/firebasejs/11.10.0";
+        for (const [sdk, isLoaded] of sdkLoaders) {
+          if (!isLoaded()) await loadFirebaseScript(`${sdkBase}/${sdk}`);
+        }
+      })();
+    }
+    try {
+      await firebaseSdkPromise;
+    } catch (error) {
+      firebaseSdkPromise = null;
+      throw error;
+    }
+  }
+  if (sdkLoaders.some(([, isLoaded]) => !isLoaded())) throw new Error("Firebase SDK did not initialize");
+  const { config } = getFirebasePushConfig();
+  if (!firebase.apps.length) firebase.initializeApp(config);
+  return firebase;
+}
+
+function updateNotificationButton() {
+  const configured = Boolean(getFirebasePushConfig()) && "Notification" in window
+    && "serviceWorker" in navigator;
+  els.notificationButton.hidden = !configured;
+  els.notificationButton.textContent = notificationError
+    ? t("notificationsFailed")
+    : t(notificationToken ? "notificationsOn" : "notificationsEnable");
+  els.notificationButton.setAttribute("aria-label", els.notificationButton.textContent);
+  els.notificationButton.setAttribute("aria-pressed", String(Boolean(notificationToken)));
+  els.notificationButton.disabled = notificationBusy;
+}
+
+function notificationFollowPayload() {
+  return followedTeams.map(({ leagueId, team }) => ({
+    leagueId,
+    teamId: String(team.id || team.abbreviation || ""),
+    teamName: team.nameEn || team.name,
+    teamNameLocal: team.name
+  }));
+}
+
+async function saveNotificationPreferences() {
+  if (!notificationUser || !notificationToken) return;
+  const firebaseApi = await initializeFirebase();
+  await firebaseApi.firestore().collection("users").doc(notificationUser.uid).set({
+    pushToken: notificationToken,
+    notificationsEnabled: true,
+    followedTeams: notificationFollowPayload(),
+    updatedAt: firebaseApi.firestore.FieldValue.serverTimestamp()
+  }, { merge: true });
+}
+
+async function restoreNotificationRegistration() {
+  if (!getFirebasePushConfig()) return;
+  try {
+    const firebaseApi = await initializeFirebase();
+    notificationUser = firebaseApi.auth().currentUser;
+    if (!notificationUser) return;
+    const snapshot = await firebaseApi.firestore().collection("users").doc(notificationUser.uid).get();
+    notificationToken = snapshot.data()?.pushToken || "";
+    notificationError = false;
+    updateNotificationButton();
+    if (notificationToken) await saveNotificationPreferences();
+  } catch (error) {
+    console.error("Failed to restore team notifications:", error);
+    notificationError = true;
+    updateNotificationButton();
+  }
+}
+
+async function enableTeamNotifications() {
+  notificationError = false;
+  notificationBusy = true;
+  updateNotificationButton();
+  try {
+    if (!("Notification" in window) || !("serviceWorker" in navigator)) {
+      throw new Error("This browser does not support web push notifications");
+    }
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") throw new Error(`Notification permission is ${permission}`);
+    const firebaseApi = await initializeFirebase();
+    const authResult = firebaseApi.auth().currentUser
+      ? { user: firebaseApi.auth().currentUser }
+      : await firebaseApi.auth().signInAnonymously();
+    notificationUser = authResult.user;
+    const registration = await navigator.serviceWorker.ready;
+    const { vapidKey } = getFirebasePushConfig();
+    notificationToken = await firebaseApi.messaging().getToken({
+      vapidKey,
+      serviceWorkerRegistration: registration
+    });
+    if (!notificationToken) throw new Error("Firebase did not return a push token");
+    await saveNotificationPreferences();
+    notificationError = false;
+  } catch (error) {
+    console.error("Failed to enable team notifications:", error);
+    notificationError = true;
+  } finally {
+    notificationBusy = false;
+    updateNotificationButton();
+  }
+}
+
+async function disableTeamNotifications() {
+  notificationBusy = true;
+  updateNotificationButton();
+  try {
+    const firebaseApi = await initializeFirebase();
+    if (notificationUser) {
+      await firebaseApi.firestore().collection("users").doc(notificationUser.uid).set({
+        pushToken: firebaseApi.firestore.FieldValue.delete(),
+        notificationsEnabled: false,
+        updatedAt: firebaseApi.firestore.FieldValue.serverTimestamp()
+      }, { merge: true });
+    }
+    await firebaseApi.messaging().deleteToken();
+    notificationToken = "";
+    notificationError = false;
+  } catch (error) {
+    console.error("Failed to disable team notifications:", error);
+    notificationError = true;
+  } finally {
+    notificationBusy = false;
+    updateNotificationButton();
   }
 }
 
@@ -1236,6 +1410,11 @@ function updateTeamFollow(leagueId, team, following) {
   followedTeams = updated;
   renderFollowedTeams();
   renderTeamSearchResults(lastTeamSearchMatches);
+  saveNotificationPreferences().catch((error) => {
+    console.error("Failed to sync followed teams with push notifications:", error);
+    notificationError = true;
+    updateNotificationButton();
+  });
 }
 
 async function loadTeamSearch() {
@@ -1797,6 +1976,10 @@ els.conferenceStandingsButton.addEventListener("click", () => {
 document.getElementById("language-button").addEventListener("click", () => {
   setLanguage(activeLanguage === "he" ? "en" : "he");
 });
+els.notificationButton.addEventListener("click", () => {
+  if (notificationToken) disableTeamNotifications();
+  else enableTeamNotifications();
+});
 const installButton = document.getElementById("install-button");
 const installHelpDialog = document.getElementById("install-help-dialog");
 installButton.addEventListener("click", async () => {
@@ -1861,3 +2044,4 @@ document.documentElement.dir = activeLanguage === "he" ? "rtl" : "ltr";
 renderLeagueButtons();
 setLeagueBackgroundLogo(activeLeague);
 setLanguage(activeLanguage);
+restoreNotificationRegistration();
