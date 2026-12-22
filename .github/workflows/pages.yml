@@ -44,8 +44,8 @@ jobs:
               printf 'self.SCORES_FIREBASE_VAPID_KEY = "%s";\n' "$FIREBASE_VAPID_KEY" >> firebase-config.js
             fi
           fi
-          sed -i "s/scores-anytime-shell-v11/scores-anytime-shell-${ASSET_VERSION}/" sw.js
-          sed -i "s/5a56710/${ASSET_VERSION}/g" index.html sw.js
+          sed -i "s/scores-anytime-shell-v[0-9]\+/scores-anytime-shell-${ASSET_VERSION}/" sw.js
+          sed -i "s/?v=[0-9a-zA-Z_-]\+/?v=${ASSET_VERSION}/g" index.html sw.js
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:

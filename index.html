@@ -15,9 +15,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=5a56710">
+  <link rel="stylesheet" href="styles.css?v=20261231c">
   <script src="./firebase-config.js" defer></script>
-  <script src="app.js?v=5a56710" defer></script>
+  <script src="app.js?v=20261231c" defer></script>
 </head>
 <body>
   <div class="league-logo-backdrop" aria-hidden="true">
@@ -69,6 +69,27 @@
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="6.3" r="3" stroke="currentColor" stroke-width="1.5"/><path d="M3.5 17a6.5 6.5 0 0 1 13 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
           <span data-nickname-button-label data-i18n="setNickname">כינוי</span>
         </button>
+        <button class="scorer-ai-button" id="scorer-ai-button" type="button" aria-label="BasketballScorer" title="BasketballScorer">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.7"/>
+            <path d="M3.8 12h16.4M12 3.5c-2.8 2.4-4.2 5.4-4.2 8.5s1.4 6.1 4.2 8.5m0-17c2.8 2.4 4.2 5.4 4.2 8.5s-1.4 6.1-4.2 8.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            <circle cx="18.5" cy="5.5" r="2.2" fill="currentColor"/>
+          </svg>
+          <span>BasketballScorer</span>
+        </button>
+        <button class="injuries-button" id="injuries-button" type="button" aria-label="פציעות שחקנים" title="פציעות שחקנים">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="4" stroke="currentColor" stroke-width="1.7"/>
+            <path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+          </svg>
+          <span data-i18n="injuriesShort">פציעות</span>
+        </button>
+        <button class="fantasy-button" id="fantasy-button" type="button" aria-label="קבוצת הפנטזי שלי" title="קבוצת הפנטזי שלי">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 3.5 14.8 9l6 .8-4.4 4.2 1.1 6-5.5-2.9-5.5 2.9 1.1-6-4.4-4.2 6-.8L12 3.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+          </svg>
+          <span data-i18n="fantasyShort">פנטזי</span>
+        </button>
         <button class="install-button" id="install-button" type="button" aria-label="Install ScoresAnyTime">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5v9m0 0 3.5-3.5M10 11.5 6.5 8M3.5 12.5v3A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span data-i18n="installApp">התקנת האפליקציה</span>
@@ -103,6 +124,12 @@
             </div>
           </div>
           <div class="followed-team-list" id="followed-team-list" aria-live="polite"></div>
+        </section>
+        <section class="player-tools" aria-labelledby="player-tools-title">
+          <div class="player-tools-header">
+            <h2 id="player-tools-title" data-i18n="followedPlayers">השחקנים שלי</h2>
+          </div>
+          <div class="followed-player-list" id="followed-player-list" aria-live="polite"></div>
         </section>
         <div class="sidebar-note">
           <span class="note-icon" aria-hidden="true">✦</span>
@@ -160,6 +187,7 @@
               <button class="view-button is-active" id="day-view-button" type="button" aria-pressed="true" data-i18n="byDay">לפי יום</button>
               <button class="view-button" id="week-view-button" type="button" aria-pressed="false" data-i18n="upcomingGames">המשחקים הבאים</button>
               <button class="view-button" id="standings-view-button" type="button" aria-pressed="false" data-i18n="standings">דירוג</button>
+              <button class="view-button" id="players-view-button" type="button" aria-pressed="false" data-i18n="playerRankingsShort">שחקנים</button>
             </div>
           </div>
 
@@ -182,9 +210,40 @@
 
           <div class="games-list" id="games-list" aria-live="polite"></div>
           <div class="standings-panel" id="standings-panel" aria-live="polite" hidden></div>
+          <div class="players-panel" id="players-panel" aria-live="polite" hidden>
+            <div class="players-panel-toolbar">
+              <label class="nba-leader-category" id="players-panel-category-wrap"><span data-i18n="leaderboardCategory">דירוג לפי</span>
+                <select id="players-panel-category" aria-label="Rank players by">
+                  <option value="pointsPerGame" data-i18n="pointsPerGame">נקודות למשחק</option>
+                  <option value="reboundsPerGame" data-i18n="reboundsPerGame">ריבאונדים למשחק</option>
+                  <option value="assistsPerGame" data-i18n="assistsPerGame">אסיסטים למשחק</option>
+                  <option value="stealsPerGame" data-i18n="stealsPerGame">חטיפות למשחק</option>
+                  <option value="blocksPerGame" data-i18n="blocksPerGame">חסימות למשחק</option>
+                </select>
+              </label>
+              <input class="players-panel-search" id="players-panel-search" type="search" inputmode="search"
+                autocomplete="off" placeholder="חיפוש שחקן…" data-i18n-placeholder="searchPlayerPlaceholder">
+            </div>
+            <div id="players-panel-content" aria-live="polite"></div>
+          </div>
           <div class="load-more-row" id="load-more-row">
             <a class="official-results" id="official-results" href="#" target="_blank" rel="noopener noreferrer"><span data-i18n="officialResults">לכל התוצאות באתר הרשמי</span> <span aria-hidden="true">↗</span></a>
             <span class="last-updated" id="last-updated"></span>
+          </div>
+        </section>
+        <section class="nba-dashboard" id="nba-dashboard" aria-labelledby="nba-dashboard-title" hidden>
+          <div class="nba-dashboard-header">
+            <div>
+              <p class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="nbaExtras">NBA INSIGHTS</span></p>
+              <h2 id="nba-dashboard-title" data-i18n="nbaDashboard">מרכז NBA</h2>
+            </div>
+            <button class="refresh-button" id="nba-dashboard-refresh" type="button" data-i18n="refresh">רענון</button>
+          </div>
+          <div class="nba-dashboard-grid nba-dashboard-grid-single">
+            <section class="nba-dashboard-card" aria-labelledby="nba-history-title">
+              <h3 id="nba-history-title" data-i18n="nbaHistory">היום בהיסטוריית ה-NBA</h3>
+              <div id="nba-history" aria-live="polite"></div>
+            </section>
           </div>
         </section>
       </section>
@@ -228,13 +287,47 @@
       <button class="game-dialog-close" id="nickname-dialog-close" type="button" aria-label="סגירה">×</button>
       <p class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="setNickname">כינוי</span></p>
       <h2 id="nickname-dialog-title" data-i18n="nicknameDialogTitle">הכינוי שלי</h2>
-      <form class="nickname-form" id="nickname-form">
+      <form class="nickname-form" id="nickname-form" novalidate>
         <label class="nickname-label" for="nickname-input" data-i18n="nicknameInputLabel">הכינוי שיוצג באפליקציה</label>
-        <input class="nickname-input" id="nickname-input" type="text" maxlength="32" autocomplete="nickname"
-          placeholder="הקלידו כינוי" data-i18n-placeholder="nicknamePlaceholder" required disabled>
+        <input class="nickname-input" id="nickname-input" type="text" inputmode="text" maxlength="32"
+          autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="done"
+          placeholder="הקלידו כינוי" data-i18n-placeholder="nicknamePlaceholder" required>
         <p class="nickname-note" data-i18n="nicknamePrivacyNote">הכינוי יישמר בדפדפן הזה ולא יוצג למשתמשים אחרים.</p>
-        <button class="nickname-action-button" id="nickname-save" type="submit" data-i18n="saveNickname" disabled>שמירת כינוי</button>
+        <button class="nickname-action-button" id="nickname-save" type="submit" data-i18n="saveNickname">שמירת כינוי</button>
         <p class="nickname-status" id="nickname-status" role="status" aria-live="polite"></p>
+      </form>
+    </dialog>
+    <dialog class="game-dialog fantasy-dialog" id="fantasy-dialog" aria-labelledby="fantasy-dialog-title">
+      <button class="game-dialog-close" id="fantasy-dialog-close" type="button" aria-label="סגירה">×</button>
+      <p class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="fantasyEyebrow">קבוצת החלומות שלך</span></p>
+      <h2 id="fantasy-dialog-title" data-i18n="fantasyDialogTitle">קבוצת הפנטזי שלי</h2>
+      <div class="fantasy-summary" id="fantasy-summary"></div>
+      <div class="fantasy-roster" id="fantasy-roster" aria-live="polite"></div>
+      <div class="fantasy-footer">
+        <button class="fantasy-clear-button" id="fantasy-clear-button" type="button" data-i18n="fantasyClear">ניקוי קבוצה</button>
+        <button class="fantasy-browse-button" id="fantasy-browse-button" type="button" data-i18n="fantasyBrowsePlayers">עיון בשחקנים</button>
+      </div>
+    </dialog>
+    <dialog class="game-dialog injuries-dialog" id="injuries-dialog" aria-labelledby="injuries-dialog-title">
+      <button class="game-dialog-close" id="injuries-dialog-close" type="button" aria-label="סגירה">×</button>
+      <p class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="injuryRadar">מעקב פציעות</span></p>
+      <h2 id="injuries-dialog-title" data-i18n="injuriesDialogTitle">פציעות שחקנים (NBA)</h2>
+      <input class="injuries-search-input" id="injuries-search-input" type="search" inputmode="search"
+        autocomplete="off" placeholder="חיפוש לפי שחקן או קבוצה…" data-i18n-placeholder="injuriesSearchPlaceholder">
+      <div class="injuries-dialog-content" id="injuries-dialog-content" aria-live="polite"></div>
+    </dialog>
+    <dialog class="game-dialog scorer-ai-dialog" id="scorer-ai-dialog" aria-labelledby="scorer-ai-title">
+      <button class="game-dialog-close" id="scorer-ai-close" type="button" aria-label="סגירה">×</button>
+      <p class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="scorerAiEyebrow">AI · כדורסל בלבד</span></p>
+      <h2 id="scorer-ai-title">BasketballScorer</h2>
+      <p class="scorer-ai-subtitle" data-i18n="scorerAiSubtitle">עוזר AI שמתמחה אך ורק בכדורסל — תוצאות, דירוגים, שחקנים, קבוצות, פציעות וחוקים.</p>
+      <div class="scorer-ai-chips" id="scorer-ai-chips" aria-label="הצעות לשאלות"></div>
+      <div class="scorer-ai-messages" id="scorer-ai-messages" role="log" aria-live="polite"></div>
+      <form class="scorer-ai-form" id="scorer-ai-form">
+        <input class="scorer-ai-input" id="scorer-ai-input" type="text" inputmode="text" maxlength="240"
+          autocomplete="off" enterkeyhint="send"
+          placeholder="שאלו אותי כל דבר על כדורסל…" data-i18n-placeholder="scorerAiPlaceholder" required>
+        <button class="scorer-ai-send" id="scorer-ai-send" type="submit" data-i18n="scorerAiSend">שליחה</button>
       </form>
     </dialog>
     <dialog class="install-help-dialog" id="install-help-dialog" aria-labelledby="install-help-title">

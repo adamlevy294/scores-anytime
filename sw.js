@@ -27,12 +27,12 @@ if (self.SCORES_FIREBASE_CONFIG?.apiKey) {
   });
 }
 
-const CACHE_NAME = "scores-anytime-shell-v11";
+const CACHE_NAME = "scores-anytime-shell-v24";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./app.js?v=5a56710",
-  "./styles.css?v=5a56710",
+  "./app.js?v=20261231c",
+  "./styles.css?v=20261231c",
   "./firebase-config.js",
   "./manifest.webmanifest",
   "./assets/icon.svg",
@@ -62,19 +62,25 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
-  if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
+  const url = new URL(request.url);
+  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+
+  const isAppCode = request.mode === "navigate"
+    || /\.(?:html|js|css|webmanifest)$/i.test(url.pathname);
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
 
-    if (request.mode === "navigate") {
+    if (isAppCode) {
       try {
-        const response = await fetch(request);
-        if (response.ok) await cache.put("./index.html", response.clone());
+        const response = await fetch(request, { cache: "no-store" });
+        if (response.ok) {
+          await cache.put(request.mode === "navigate" ? "./index.html" : request, response.clone());
+        }
         return response;
       } catch (error) {
-        const cachedPage = await cache.match(request) || await cache.match("./index.html");
-        if (cachedPage) return cachedPage;
+        const cached = await cache.match(request) || (request.mode === "navigate" ? await cache.match("./index.html") : null);
+        if (cached) return cached;
         throw error;
       }
     }

@@ -3,10 +3,13 @@
 Firebase powers anonymous nickname profiles and optional team push
 notifications. Nicknames are private to each browser account.
 
-Nickname profiles remain unavailable until Firebase web config and the backend
-are configured. Push alerts additionally require the web-push key. Firebase
-web config and the VAPID public key are injected at Pages build time; no
-service-account key belongs in this repository.
+Nicknames work locally without Firebase. Firebase web config is needed for
+private Firestore storage; push alerts additionally require the web-push key.
+Firebase web config and the VAPID public key are injected at Pages build time;
+no service-account key belongs in this repository.
+
+Without Firebase configuration, nicknames are saved locally in the current
+browser/device. This local nickname is not synced between devices.
 
 ## Create and configure Firebase
 

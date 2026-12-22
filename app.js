@@ -35,7 +35,7 @@ const LEAGUES = {
     subtitleEn: "Winner League",
     source: "מנהלת הליגה",
     sourceUrl: "https://basket.co.il/results.asp",
-    mark: "IS"
+    mark: "IL"
   }
 };
 
@@ -47,6 +47,11 @@ const EURO_ROSTER_URL = "https://feeds.incrowdsports.com/provider/euroleague-fee
 const EUROLEAGUE_PLAYER_STATS_URL = "https://r.jina.ai/http://api-live.euroleague.net/v1/players";
 const ESPN_TEAM_API_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams";
 const ESPN_PLAYER_STATS_URL = "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes";
+const ESPN_INJURIES_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries?season=2027";
+const ESPN_NBA_LEADERS_URL = "https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/seasons/2027/types/2/leaders?limit=20";
+const ESPN_CORE_COACHES_URL = "https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/seasons/2027/teams";
+const ESPN_GAME_SUMMARY_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary";
+const WIKIPEDIA_API_URL = "https://en.wikipedia.org/w/api.php";
 const ISRAEL_TEAM_PROXY_URL = "https://r.jina.ai/http://basket.co.il/team.asp?TeamId=";
 const ISRAEL_PLAYER_PROXY_URL = "https://r.jina.ai/http://basket.co.il/Player.asp?PlayerId=";
 const ISRAEL_GAME_PROXY_URL = "https://r.jina.ai/http://basket.co.il/game-zone.asp?GameId=";
@@ -107,6 +112,10 @@ const ISRAEL_TEAM_NAMES_EN = {
 };
 const ISRAEL_TZ = "Asia/Jerusalem";
 const FOLLOWED_TEAMS_STORAGE_KEY = "scoresAnyTimeFollowedTeams";
+const FOLLOWED_PLAYERS_STORAGE_KEY = "scoresAnyTimeFollowedPlayers";
+const FANTASY_TEAM_STORAGE_KEY = "scoresAnyTimeFantasyTeam";
+const MAX_FANTASY_PLAYERS = 10;
+const NICKNAME_STORAGE_KEY = "scoresAnyTimeNickname";
 const LIVE_SCORE_REFRESH_INTERVAL = 30_000;
 const IDLE_SCORE_REFRESH_INTERVAL = 180_000;
 const dataCache = new Map();
@@ -115,6 +124,7 @@ const teamDetailsByKey = new Map();
 const playerDetailsByKey = new Map();
 const teamSearchCatalogByKey = new Map();
 let followedTeams = loadFollowedTeams();
+let followedPlayers = loadFollowedPlayers();
 let teamSearchRequestId = 0;
 let lastTeamSearchMatches = [];
 const requestedLeague = new URLSearchParams(window.location.search).get("league");
@@ -123,6 +133,11 @@ let activeLanguage = localStorage.getItem("scoresAnyTimeLanguage") === "en" ? "e
 let selectedDate = getIsraelDate();
 let weekView = false;
 let standingsView = false;
+let playersView = false;
+let cachedNbaInjuries = [];
+let playersPanelRequest = 0;
+let playersPanelRows = [];
+let playersPanelLeague = "";
 let nbaStandingsMode = "conference";
 let activeGameDetail = null;
 let activeTeamProfile = null;
@@ -137,7 +152,7 @@ let notificationUser = null;
 let notificationToken = "";
 let notificationBusy = false;
 let notificationError = false;
-let nickname = "";
+let nickname = localStorage.getItem(NICKNAME_STORAGE_KEY) || "";
 const firebaseSdkPromises = new Map();
 
 const els = {
@@ -150,6 +165,28 @@ const els = {
   teamSearchLeague: document.getElementById("team-search-league"),
   teamSearchResults: document.getElementById("team-search-results"),
   followedTeamList: document.getElementById("followed-team-list"),
+  followedPlayerList: document.getElementById("followed-player-list"),
+  nbaDashboard: document.getElementById("nba-dashboard"),
+  nbaDashboardRefresh: document.getElementById("nba-dashboard-refresh"),
+  nbaHistory: document.getElementById("nba-history"),
+  injuriesButton: document.getElementById("injuries-button"),
+  injuriesDialog: document.getElementById("injuries-dialog"),
+  injuriesDialogClose: document.getElementById("injuries-dialog-close"),
+  injuriesSearchInput: document.getElementById("injuries-search-input"),
+  injuriesDialogContent: document.getElementById("injuries-dialog-content"),
+  fantasyButton: document.getElementById("fantasy-button"),
+  fantasyDialog: document.getElementById("fantasy-dialog"),
+  fantasyDialogClose: document.getElementById("fantasy-dialog-close"),
+  fantasySummary: document.getElementById("fantasy-summary"),
+  fantasyRoster: document.getElementById("fantasy-roster"),
+  fantasyClearButton: document.getElementById("fantasy-clear-button"),
+  fantasyBrowseButton: document.getElementById("fantasy-browse-button"),
+  playersViewButton: document.getElementById("players-view-button"),
+  playersPanel: document.getElementById("players-panel"),
+  playersPanelCategoryWrap: document.getElementById("players-panel-category-wrap"),
+  playersPanelCategory: document.getElementById("players-panel-category"),
+  playersPanelSearch: document.getElementById("players-panel-search"),
+  playersPanelContent: document.getElementById("players-panel-content"),
   notificationButton: document.getElementById("notification-button"),
   nicknameButton: document.getElementById("nickname-button"),
   nicknameDialog: document.getElementById("nickname-dialog"),
@@ -158,6 +195,14 @@ const els = {
   nicknameInput: document.getElementById("nickname-input"),
   nicknameSave: document.getElementById("nickname-save"),
   nicknameStatus: document.getElementById("nickname-status"),
+  scorerAiButton: document.getElementById("scorer-ai-button"),
+  scorerAiDialog: document.getElementById("scorer-ai-dialog"),
+  scorerAiClose: document.getElementById("scorer-ai-close"),
+  scorerAiChips: document.getElementById("scorer-ai-chips"),
+  scorerAiMessages: document.getElementById("scorer-ai-messages"),
+  scorerAiForm: document.getElementById("scorer-ai-form"),
+  scorerAiInput: document.getElementById("scorer-ai-input"),
+  scorerAiSend: document.getElementById("scorer-ai-send"),
   todayLabel: document.getElementById("today-label"),
   pageTitle: document.getElementById("page-title"),
   description: document.getElementById("league-description"),
@@ -205,6 +250,38 @@ const TEXT = {
     followTeam: "מעקב", unfollowTeam: "הפסקת מעקב", noTeamMatches: "לא נמצאו קבוצות",
     teamSearchPrompt: "הקלידו שם כדי לחפש קבוצות", loadingTeams: "מחפשים קבוצות…",
     followedEmpty: "עדיין לא עוקבים אחרי קבוצות",
+    followedPlayers: "השחקנים שלי",
+    followedPlayersEmpty: "אפשר לעקוב אחרי שחקנים מתוך סגל של קבוצה",
+    followPlayer: "מעקב אחרי שחקן",
+    unfollowPlayer: "הפסקת מעקב",
+    followedPlayerRank: "דירוג השחקנים במעקב",
+    playerRankings: "דירוגי שחקני ה-NBA",
+    leaderboardCategory: "דירוג לפי",
+    stealsPerGame: "חטיפות למשחק", blocksPerGame: "חסימות למשחק",
+    fullNbaStats: "לכל הסטטיסטיקות באתר ESPN ↗",
+    nbaExtras: "NBA INSIGHTS",
+    nbaDashboard: "מרכז NBA",
+    injuryRadar: "מעקב פציעות",
+    injuryLoadError: "לא ניתן לטעון כרגע את נתוני הפציעות",
+    noInjuries: "לא דווחו פציעות בפיד כרגע",
+    returnDate: "תאריך חזרה משוער",
+    nbaHistory: "היום בהיסטוריית ה-NBA",
+    historyLoadError: "לא ניתן לטעון אירועים היסטוריים כרגע",
+    noHistoryEvents: "לא נמצאו אירועי NBA מתוארכים ליום הזה",
+    basketballAi: "עוזר כדורסל חכם",
+    rulesBasedNote: "ניתוח אוטומטי המבוסס על נתונים וכללים, לא תחזית.",
+    aiNoInsights: "עקבו אחרי שחקנים כדי לקבל סיכום סטטיסטי אישי.",
+    aiInjuries: "יש {count} שחקנים עם דיווחי פציעה פעילים.",
+    aiPlayerSummary: "{name}: {ppg} נק׳, {rpg} ריב׳, {apg} אס׳ למשחק.",
+    playerNotAvailable: "נתוני השחקן לא זמינים כרגע",
+    leaderboardError: "לא ניתן לטעון כרגע את דירוג השחקנים",
+    noCoachInfo: "פרטי המאמן לא זמינים",
+    headCoach: "מאמן ראשי",
+    playerRosterStats: "כל הסטטיסטיקות הזמינות",
+    lineupTitle: "חמישיות וחילופים לפי רבע",
+    lineupLoading: "טוענים חמישיות וחילופים…",
+    lineupUnavailable: "נתוני החמישיות והחילופים לא זמינים למשחק הזה",
+    substitutions: "חילופים",
     teamSearchError: "לא הצלחנו לטעון קבוצות מהליגה", followSaveError: "לא הצלחנו לשמור את המעקב",
     notificationsEnable: "הפעלת עדכונים לקבוצות",
     notificationsOn: "עדכוני קבוצות פעילים",
@@ -218,9 +295,58 @@ const TEXT = {
     nicknamePrivacyNote: "הכינוי יישמר בדפדפן הזה ולא יוצג למשתמשים אחרים.",
     saveNickname: "שמירת כינוי",
     nicknameSaved: "הכינוי נשמר",
+    nicknameSavedOnDevice: "הכינוי נשמר בטלפון הזה",
     nicknameRequired: "הקלידו כינוי באורך של עד 32 תווים",
     nicknameSaveError: "לא הצלחנו לשמור את הכינוי. נסו שוב.",
     nicknameClose: "סגירה",
+    scorerAiEyebrow: "AI · כדורסל בלבד",
+    scorerAiSubtitle: "עוזר AI שמתמחה אך ורק בכדורסל — תוצאות, דירוגים, שחקנים, קבוצות, פציעות וחוקים.",
+    scorerAiPlaceholder: "שאלו אותי כל דבר על כדורסל…",
+    scorerAiSend: "שליחה",
+    scorerAiThinking: "בודק נתוני כדורסל…",
+    injuriesShort: "פציעות",
+    injuriesDialogTitle: "פציעות שחקנים (NBA)",
+    injuriesSearchPlaceholder: "חיפוש לפי שחקן או קבוצה…",
+    injuriesNoMatches: "לא נמצאו פציעות התואמות לחיפוש.",
+    playerRankingsShort: "שחקנים",
+    playerRankingsTitle: "דירוג שחקנים",
+    searchPlayerPlaceholder: "חיפוש שחקן…",
+    noPlayersFound: "לא נמצאו שחקנים.",
+    euroPlayersSource: "כל שחקני היורוליג (לחצו על שחקן לצפייה בממוצעים ופרטים מלאים)",
+    israelPlayersSource: "שחקני ליגת Winner סל (לחצו על שחקן לצפייה בממוצעים ופרטים מלאים)",
+    loadingPlayersList: "טוען שחקנים…",
+    fullEuroStats: "לסטטיסטיקות המלאות באתר EuroLeague ↗",
+    fullIsraelStats: "לסטטיסטיקות המלאות באתר מנהלת הליגה ↗",
+    scorerAiWelcome: "היי{name}! אני **BasketballScorer**, עוזר ה-AI שלך לכדורסל בלבד 🏀\nשאלו אותי על תוצאות היום, משחקים קרובים, דירוגים, מובילי NBA, פציעות, חוקים, או כתבו **\"פרט על [שם שחקן]\"** למידע מוויקיפדיה.",
+    scorerAiOffTopic: "אני **BasketballScorer** ואני עונה **אך ורק על שאלות כדורסל** 🏀\nנסו לשאול על NBA, יורוליג, ליגת העל, תוצאות, דירוג, שחקנים, פציעות או חוקי משחק.",
+    scorerAiWikiNotFound: "לא מצאתי מידע כדורסל מתאים בוויקיפדיה עבור **{name}**.",
+    scorerAiWikiLabel: "מקור: ויקיפדיה",
+    playerCurrentTeam: "קבוצה נוכחית",
+    playerCareerTitle: "קריירה וקבוצות שבהן שיחק",
+    playerCareerLoading: "טוען היסטוריית קריירה מוויקיפדיה…",
+    playerCareerUnavailable: "לא נמצא פירוט היסטורי נוסף לשחקן הזה בוויקיפדיה.",
+    fantasyShort: "פנטזי",
+    fantasyEyebrow: "קבוצת החלומות שלך",
+    fantasyDialogTitle: "קבוצת הפנטזי שלי",
+    fantasyAddPlayer: "הוספה לפנטזי",
+    fantasyRemovePlayer: "הסרה מפנטזי",
+    fantasyEmpty: "עדיין אין שחקנים בקבוצת הפנטזי שלך. היכנס לפרופיל של כל שחקן ולחץ על 'הוספה לפנטזי'!",
+    fantasyFull: "הקבוצה מלאה (מקסימום 10 שחקנים).",
+    fantasyClear: "ניקוי קבוצה",
+    fantasyBrowsePlayers: "עיון בשחקנים",
+    fantasySlotPG: "PG",
+    fantasySlotSG: "SG",
+    fantasySlotSF: "SF",
+    fantasySlotPF: "PF",
+    fantasySlotC: "C",
+    fantasySlotBENCH: "ספסל",
+    fantasyPlayersCount: "שחקנים",
+    fantasyTotalPpg: "סה\"כ נק׳",
+    fantasyTotalRpg: "סה\"כ ריב׳",
+    fantasyTotalApg: "סה\"כ אס׳",
+    fantasyTotalStl: "סה\"כ חט׳",
+    fantasyTotalBlk: "סה\"כ חס׳",
+    scorerAiError: "לא הצלחתי לשלוף כרגע את נתוני הכדורסל מהליגה. נסו שוב בעוד רגע.",
     installApp: "התקנת האפליקציה", installHelpTitle: "התקנת ScoresAnyTime",
     installHelpInstructions: "במחשב, פתחו את האתר ב-Chrome או ב-Edge. ב-Chrome: לחצו על סמל ההתקנה בקצה שורת הכתובת, או על ⋮ > שמירה ושיתוף > התקנת הדף כאפליקציה. ב-Edge: לחצו על ⋯ > אפליקציות > התקן אתר זה כאפליקציה. אם האפשרות לא מופיעה, רעננו את האתר ונסו לפתוח אותו ישירות ב-Chrome או ב-Edge. ב-iPhone או ב-iPad: לחצו על שיתוף ואז \"הוספה למסך הבית\".",
     noteCaption: "תוצאות ולוח משחקים", season: "עונת 2026/27", refresh: "רענון",
@@ -279,6 +405,38 @@ const TEXT = {
     followTeam: "Follow", unfollowTeam: "Unfollow", noTeamMatches: "No teams found",
     teamSearchPrompt: "Type a name to search for teams", loadingTeams: "Searching teams…",
     followedEmpty: "You aren't following any teams yet",
+    followedPlayers: "Players I follow",
+    followedPlayersEmpty: "Follow players from a team's roster",
+    followPlayer: "Follow player",
+    unfollowPlayer: "Unfollow",
+    followedPlayerRank: "Followed player rankings",
+    playerRankings: "NBA player rankings",
+    leaderboardCategory: "Rank by",
+    stealsPerGame: "SPG", blocksPerGame: "BPG",
+    fullNbaStats: "Full stats on ESPN ↗",
+    nbaExtras: "NBA INSIGHTS",
+    nbaDashboard: "NBA hub",
+    injuryRadar: "Injury tracker",
+    injuryLoadError: "Couldn't load injury data right now",
+    noInjuries: "No injuries reported in the feed right now",
+    returnDate: "Estimated return",
+    nbaHistory: "This day in NBA history",
+    historyLoadError: "Couldn't load historical events right now",
+    noHistoryEvents: "No dated NBA events found for this day",
+    basketballAi: "Basketball smart assistant",
+    rulesBasedNote: "Automated analysis based on data and rules, not a prediction.",
+    aiNoInsights: "Follow players to get a personal statistical summary.",
+    aiInjuries: "{count} players have active injury reports.",
+    aiPlayerSummary: "{name}: {ppg} PPG, {rpg} RPG, {apg} APG.",
+    playerNotAvailable: "Player data is currently unavailable",
+    leaderboardError: "Couldn't load the player rankings right now",
+    noCoachInfo: "Coach details aren't available",
+    headCoach: "Head coach",
+    playerRosterStats: "Available player statistics",
+    lineupTitle: "Lineups and substitutions by quarter",
+    lineupLoading: "Loading lineups and substitutions…",
+    lineupUnavailable: "Lineup and substitution data isn't available for this game",
+    substitutions: "Substitutions",
     teamSearchError: "Couldn't load teams for this league", followSaveError: "Couldn't save your followed teams",
     notificationsEnable: "Enable team alerts",
     notificationsOn: "Team alerts are on",
@@ -292,9 +450,58 @@ const TEXT = {
     nicknamePrivacyNote: "Your nickname is saved in this browser and isn't shown to other users.",
     saveNickname: "Save nickname",
     nicknameSaved: "Nickname saved",
+    nicknameSavedOnDevice: "Nickname saved on this device",
     nicknameRequired: "Enter a nickname up to 32 characters",
     nicknameSaveError: "Couldn't save the nickname. Please try again.",
     nicknameClose: "Close",
+    scorerAiEyebrow: "AI · Basketball only",
+    scorerAiSubtitle: "An AI assistant exclusively for basketball — scores, standings, players, teams, injuries, and rules.",
+    scorerAiPlaceholder: "Ask me anything about basketball…",
+    scorerAiSend: "Send",
+    scorerAiThinking: "Checking basketball data…",
+    injuriesShort: "Injuries",
+    injuriesDialogTitle: "Player injuries (NBA)",
+    injuriesSearchPlaceholder: "Search by player or team…",
+    injuriesNoMatches: "No injuries match your search.",
+    playerRankingsShort: "Players",
+    playerRankingsTitle: "Player rankings",
+    searchPlayerPlaceholder: "Search player…",
+    noPlayersFound: "No players found.",
+    euroPlayersSource: "EuroLeague players (tap a player for averages and full details)",
+    israelPlayersSource: "Winner League players (tap a player for averages and full details)",
+    loadingPlayersList: "Loading players…",
+    fullEuroStats: "Full stats on EuroLeague ↗",
+    fullIsraelStats: "Full stats on basket.co.il ↗",
+    scorerAiWelcome: "Hey{name}! I'm **BasketballScorer**, your basketball-only AI assistant 🏀\nAsk me about today's scores, upcoming games, standings, NBA leaders, injuries, rules, or say **\"tell me about [player name]\"** for Wikipedia info.",
+    scorerAiOffTopic: "I'm **BasketballScorer** and I answer **basketball questions only** 🏀\nTry asking about the NBA, EuroLeague, Israeli League, scores, standings, players, injuries, or game rules.",
+    scorerAiWikiNotFound: "Couldn't find basketball info on Wikipedia for **{name}**.",
+    scorerAiWikiLabel: "Source: Wikipedia",
+    playerCurrentTeam: "Current team",
+    playerCareerTitle: "Career & teams played for",
+    playerCareerLoading: "Loading career history from Wikipedia…",
+    playerCareerUnavailable: "No additional Wikipedia career summary found for this player.",
+    fantasyShort: "Fantasy",
+    fantasyEyebrow: "Your dream roster",
+    fantasyDialogTitle: "My Fantasy Team",
+    fantasyAddPlayer: "Add to Fantasy",
+    fantasyRemovePlayer: "Remove from Fantasy",
+    fantasyEmpty: "Your fantasy team is empty. Open any player profile and tap 'Add to Fantasy'!",
+    fantasyFull: "Your roster is full (max 10 players).",
+    fantasyClear: "Clear team",
+    fantasyBrowsePlayers: "Browse players",
+    fantasySlotPG: "PG",
+    fantasySlotSG: "SG",
+    fantasySlotSF: "SF",
+    fantasySlotPF: "PF",
+    fantasySlotC: "C",
+    fantasySlotBENCH: "Bench",
+    fantasyPlayersCount: "Players",
+    fantasyTotalPpg: "Total PPG",
+    fantasyTotalRpg: "Total RPG",
+    fantasyTotalApg: "Total APG",
+    fantasyTotalStl: "Total STL",
+    fantasyTotalBlk: "Total BLK",
+    scorerAiError: "Couldn't fetch live basketball data right now. Please try again in a moment.",
     installApp: "Install app", installHelpTitle: "Install ScoresAnyTime",
     installHelpInstructions: "On a computer, open the site in Chrome or Edge. In Chrome, click the install icon at the end of the address bar, or ⋮ > Save and share > Install page as app. In Edge, choose ⋯ > Apps > Install this site as an app. If you don't see the option, refresh the site and open it directly in Chrome or Edge. On iPhone or iPad, tap Share, then “Add to Home Screen.”",
     noteCaption: "Scores & schedules", season: "2026/27 SEASON", refresh: "Refresh",
@@ -375,6 +582,17 @@ function setLanguage(language) {
   updateNotificationButton();
   updateNicknameButton();
   els.nicknameDialogClose.setAttribute("aria-label", t("nicknameClose"));
+  els.injuriesDialogClose.setAttribute("aria-label", t("nicknameClose"));
+  els.injuriesButton.setAttribute("aria-label", t("injuriesDialogTitle"));
+  els.injuriesButton.title = t("injuriesDialogTitle");
+  els.fantasyDialogClose.setAttribute("aria-label", t("nicknameClose"));
+  els.fantasyButton.setAttribute("aria-label", t("fantasyDialogTitle"));
+  els.fantasyButton.title = t("fantasyDialogTitle");
+  renderFantasyTeam();
+  els.playersPanelCategory.setAttribute("aria-label", t("leaderboardCategory"));
+  els.scorerAiClose.setAttribute("aria-label", t("nicknameClose"));
+  els.scorerAiChips.setAttribute("aria-label", language === "he" ? "הצעות לשאלות" : "Suggested questions");
+  renderScorerAiChips();
   document.getElementById("install-button").setAttribute("aria-label", t("installApp"));
   document.getElementById("install-help-close").setAttribute("aria-label", t("closeDetails"));
   els.teamSearchOpen.setAttribute("aria-label", t("searchTeams"));
@@ -395,17 +613,22 @@ function setLanguage(language) {
   els.dateStrip.setAttribute("aria-label", language === "he" ? "בחירת יום" : "Choose a day");
   els.previousDay.textContent = language === "he" ? "›" : "‹";
   els.nextDay.textContent = language === "he" ? "‹" : "›";
-  if (activeGameDetail) renderGameDialog(activeGameDetail.game, activeGameDetail.leagueId);
+  if (activeGameDetail) {
+    renderGameDialog(activeGameDetail.game, activeGameDetail.leagueId);
+    if (els.gameDialog.open) announceGameWinner(activeGameDetail.game);
+  }
   if (activePlayerProfile) {
     if (activePlayerProfile.statsResult) renderPlayerProfile(activePlayerProfile, activePlayerProfile.statsResult);
-    else renderPlayerProfileLoading(activePlayerProfile.player);
+    else renderPlayerProfileLoading(activePlayerProfile);
   } else if (activeTeamProfile) {
     renderTeamProfileLoading(activeTeamProfile);
     loadTeamProfile(activeTeamProfile, ++teamProfileRequestId);
   }
   renderFollowedTeams();
+  renderFollowedPlayers();
   if (els.teamSearch.value.trim()) loadTeamSearch();
   loadView();
+  if (activeLeague === "nba") loadNbaDashboard();
 }
 
 function loadFollowedTeams() {
@@ -512,13 +735,15 @@ async function getNicknameUser(firebaseApi) {
 }
 
 async function restoreSavedNickname() {
+  updateNicknameButton();
   if (!getFirebaseConfig()) return;
   try {
     const firebaseApi = await initializeFirebase();
     const user = await waitForAuthState(firebaseApi.auth());
     if (!user) return;
     const snapshot = await firebaseApi.firestore().collection("nicknames").doc(user.uid).get();
-    nickname = snapshot.data()?.nickname || "";
+    nickname = snapshot.data()?.nickname || nickname;
+    localStorage.setItem(NICKNAME_STORAGE_KEY, nickname);
     updateNicknameButton();
   } catch (error) {
     console.error("Failed to restore the user's nickname:", error);
@@ -526,10 +751,28 @@ async function restoreSavedNickname() {
 }
 
 async function openNicknameDialog() {
-  els.nicknameDialog.showModal();
-  els.nicknameInput.disabled = true;
-  els.nicknameSave.disabled = true;
+  const startingNickname = nickname;
+  let userEdited = false;
+  const markEdited = () => { userEdited = true; };
+  els.nicknameInput.disabled = false;
+  els.nicknameInput.readOnly = false;
+  els.nicknameInput.removeAttribute("disabled");
+  els.nicknameInput.removeAttribute("readonly");
+  els.nicknameSave.disabled = false;
+  els.nicknameSave.removeAttribute("disabled");
+  els.nicknameInput.value = nickname;
   setNicknameStatus("");
+  if (!els.nicknameDialog.open) els.nicknameDialog.showModal();
+  els.nicknameInput.addEventListener("input", markEdited, { once: true });
+  requestAnimationFrame(() => {
+    try {
+      els.nicknameInput.focus({ preventScroll: false });
+      const length = els.nicknameInput.value.length;
+      els.nicknameInput.setSelectionRange(length, length);
+    } catch (_) {
+      // Some mobile browsers ignore programmatic focus; tapping the input always works.
+    }
+  });
   if (!getFirebaseConfig()) {
     return;
   }
@@ -537,12 +780,10 @@ async function openNicknameDialog() {
     const firebaseApi = await initializeFirebase();
     const user = await getNicknameUser(firebaseApi);
     const snapshot = await firebaseApi.firestore().collection("nicknames").doc(user.uid).get();
-    nickname = snapshot.data()?.nickname || "";
-    els.nicknameInput.value = nickname;
-    els.nicknameInput.disabled = false;
-    els.nicknameSave.disabled = false;
+    nickname = snapshot.data()?.nickname || nickname;
+    localStorage.setItem(NICKNAME_STORAGE_KEY, nickname);
+    if (!userEdited && els.nicknameInput.value === startingNickname) els.nicknameInput.value = nickname;
     updateNicknameButton();
-    els.nicknameInput.focus();
   } catch (error) {
     console.error("Failed to load the user's nickname:", error);
     setNicknameStatus(getNicknameSetupMessage(), true);
@@ -557,6 +798,14 @@ async function saveNickname() {
   }
   els.nicknameSave.disabled = true;
   setNicknameStatus("");
+  nickname = value;
+  localStorage.setItem(NICKNAME_STORAGE_KEY, nickname);
+  updateNicknameButton();
+  if (!getFirebaseConfig()) {
+    setNicknameStatus(t("nicknameSavedOnDevice"));
+    els.nicknameSave.disabled = false;
+    return;
+  }
   try {
     const firebaseApi = await initializeFirebase();
     const user = await getNicknameUser(firebaseApi);
@@ -564,7 +813,6 @@ async function saveNickname() {
       nickname: value,
       updatedAt: firebaseApi.firestore.FieldValue.serverTimestamp()
     }, { merge: true });
-    nickname = value;
     updateNicknameButton();
     setNicknameStatus(t("nicknameSaved"));
   } catch (error) {
@@ -784,11 +1032,42 @@ function normalizeTeamIdentity(value) {
   return String(value || "").normalize("NFKC").toLowerCase().replace(/[\s"'’״׳.-]/g, "");
 }
 
+const globalTeamLogoCache = new Map();
+
+function rememberTeamLogo(team, leagueId) {
+  const url = getLogoUrl(team?.logo, leagueId);
+  if (!url) return;
+  for (const identity of [team.id, team.name, team.nameEn, team.abbreviation]) {
+    const key = normalizeTeamIdentity(identity);
+    if (key) {
+      globalTeamLogoCache.set(`${leagueId}:${key}`, url);
+    }
+  }
+}
+
+function resolveTeamLogoUrl(team, leagueId) {
+  const direct = getLogoUrl(team?.logo, leagueId);
+  if (direct) return direct;
+  for (const identity of [team?.id, team?.name, team?.nameEn, team?.abbreviation]) {
+    const key = normalizeTeamIdentity(identity);
+    if (key && globalTeamLogoCache.has(`${leagueId}:${key}`)) {
+      return globalTeamLogoCache.get(`${leagueId}:${key}`);
+    }
+  }
+  if (leagueId === "nba" && team?.abbreviation && /^[a-z]{2,4}$/i.test(team.abbreviation)) {
+    const code = team.abbreviation.toLowerCase();
+    const espnMap = { gsw: "gs", sas: "sa", nop: "no", nyk: "ny", uta: "utah", was: "wsh" };
+    return `https://a.espncdn.com/i/teamlogos/nba/500/${espnMap[code] || code}.png`;
+  }
+  return "";
+}
+
 function indexGameTeamLogos(games) {
   const logos = new Map();
   for (const game of games) {
     for (const team of [game.home, game.away]) {
       if (!team.logo) continue;
+      rememberTeamLogo(team, game.leagueId || activeLeague);
       for (const identity of [team.name, team.nameEn, team.abbreviation]) {
         const key = normalizeTeamIdentity(identity);
         if (key) logos.set(key, team.logo);
@@ -813,7 +1092,8 @@ function indexGameTeamIds(games) {
 }
 
 function teamLogo(team, leagueId, extraClass = "") {
-  const logo = getLogoUrl(team.logo, leagueId);
+  const logo = resolveTeamLogoUrl(team, leagueId);
+  if (logo) rememberTeamLogo({ ...team, logo }, leagueId);
   const name = activeLanguage === "en" ? team.nameEn || team.name : team.name;
   const initials = (team.abbreviation || name || "?").slice(0, 3);
   const className = `team-logo${extraClass ? ` ${extraClass}` : ""}`;
@@ -1174,6 +1454,17 @@ function sortRoster(players) {
   });
 }
 
+async function fetchNbaHeadCoach(team) {
+  if (!/^\d+$/.test(String(team.id || ""))) return "";
+  const url = `${ESPN_CORE_COACHES_URL}/${encodeURIComponent(team.id)}/coaches?limit=10`;
+  const data = await fetchJson(url);
+  const reference = data.items?.[0]?.$ref;
+  if (!reference) return "";
+  const coachUrl = reference.replace(/^http:/, "https:");
+  const coach = await fetchJson(coachUrl);
+  return [coach.firstName, coach.lastName].filter(Boolean).join(" ");
+}
+
 async function fetchNbaRoster(team) {
   if (!/^\d+$/.test(String(team.id || ""))) throw new Error("מזהה קבוצת NBA לא זמין");
   const data = await fetchJson(`${ESPN_TEAM_API_URL}/${encodeURIComponent(team.id)}/roster?season=2027`);
@@ -1305,7 +1596,18 @@ async function fetchNbaPlayerStats(player) {
     const index = averages.labels.indexOf(label);
     return index >= 0 ? currentSeason.stats[index] : "";
   };
-  return { ppg: valueFor("PTS"), rpg: valueFor("REB"), apg: valueFor("AST") };
+  const allStats = averages.labels.map((label, index) => ({
+    label,
+    value: currentSeason.stats[index]
+  })).filter((stat) => stat.value !== "" && stat.value != null);
+  return {
+    ppg: valueFor("PTS"),
+    rpg: valueFor("REB"),
+    apg: valueFor("AST"),
+    stl: valueFor("STL"),
+    blk: valueFor("BLK"),
+    allStats
+  };
 }
 
 async function fetchEuroleaguePlayerStats(player) {
@@ -1783,6 +2085,439 @@ function updateTeamFollow(leagueId, team, following) {
   });
 }
 
+function loadFollowedPlayers() {
+  try {
+    const saved = localStorage.getItem(FOLLOWED_PLAYERS_STORAGE_KEY);
+    if (!saved) return [];
+    const parsed = JSON.parse(saved);
+    if (!Array.isArray(parsed)) throw new Error("Followed players must be an array");
+    return parsed.filter((entry) => entry && LEAGUES[entry.leagueId]
+      && entry.player && typeof entry.player.name === "string");
+  } catch (error) {
+    console.error("Failed to read followed players from local storage:", error);
+    return [];
+  }
+}
+
+function followedPlayerKey(leagueId, player) {
+  return `${leagueId}:${player.id || normalizeTeamIdentity(player.name)}`;
+}
+
+function isFollowingPlayer(leagueId, player) {
+  const key = followedPlayerKey(leagueId, player);
+  return followedPlayers.some((entry) => followedPlayerKey(entry.leagueId, entry.player) === key);
+}
+
+function updatePlayerFollow(leagueId, player, following) {
+  const key = followedPlayerKey(leagueId, player);
+  const updated = following
+    ? [...followedPlayers.filter((entry) => followedPlayerKey(entry.leagueId, entry.player) !== key), { leagueId, player }]
+    : followedPlayers.filter((entry) => followedPlayerKey(entry.leagueId, entry.player) !== key);
+  try {
+    localStorage.setItem(FOLLOWED_PLAYERS_STORAGE_KEY, JSON.stringify(updated));
+  } catch (error) {
+    console.error("Failed to save followed players:", error);
+    return;
+  }
+  followedPlayers = updated;
+  renderFollowedPlayers();
+  renderPlayerLeaderboard();
+  renderPlayerProfileIfOpen();
+}
+
+function renderFollowedPlayers() {
+  if (!followedPlayers.length) {
+    els.followedPlayerList.innerHTML = `<p class="team-search-message">${escapeHtml(t("followedPlayersEmpty"))}</p>`;
+    return;
+  }
+  els.followedPlayerList.innerHTML = followedPlayers.map(({ player, leagueId }) => {
+    const playerKey = registerPlayer(player, leagueId);
+    const followKey = followedPlayerKey(leagueId, player);
+    return `
+      <article class="followed-player">
+        <button class="followed-player-open" type="button" data-player-key="${escapeHtml(playerKey)}">
+          ${player.image
+            ? `<img src="${escapeHtml(player.image)}" alt="" loading="lazy">`
+            : `<span class="followed-player-avatar" aria-hidden="true">#</span>`}
+          <span>${escapeHtml(player.name)}</span>
+        </button>
+        <button class="team-follow-toggle is-following" type="button" data-player-unfollow="${escapeHtml(followKey)}"
+          aria-label="${escapeHtml(t("unfollowPlayer"))}" title="${escapeHtml(t("unfollowPlayer"))}">✓</button>
+      </article>
+    `;
+  }).join("");
+}
+
+let nbaDashboardRequest = 0;
+let nbaLeaderboardRequest = 0;
+let followedPlayerStats = [];
+
+function espnCoreReference(reference) {
+  const url = new URL(reference);
+  if (url.hostname !== "sports.core.api.espn.com") {
+    throw new Error("ESPN returned an unexpected player reference");
+  }
+  url.protocol = "https:";
+  return url.href;
+}
+
+async function fetchNbaLeagueLeaders(categoryName) {
+  const data = await cacheTeamData("nba:league-leaders", () => fetchJson(ESPN_NBA_LEADERS_URL));
+  const category = data.categories?.find((entry) => entry.name === categoryName);
+  if (!Array.isArray(category?.leaders)) throw new Error(`NBA leaderboard category unavailable: ${categoryName}`);
+  const leaders = [...category.leaders]
+    .sort((a, b) => Number(b.value) - Number(a.value))
+    .slice(0, 10);
+  const results = await Promise.allSettled(leaders.map(async (leader) => {
+    const athleteUrl = espnCoreReference(leader.athlete?.$ref);
+    const playerId = athleteUrl.match(/\/athletes\/(\d+)(?:\?|$)/)?.[1];
+    if (!playerId) throw new Error("ESPN leaderboard athlete reference did not include an ID");
+    const athlete = await cacheTeamData(`nba:leader-athlete:${playerId}`, () => fetchJson(athleteUrl));
+    const player = {
+      id: athlete.id || playerId,
+      name: athlete.displayName || athlete.fullName || athlete.shortName || "",
+      image: athlete.headshot?.href || "",
+      position: athlete.position?.displayName || "",
+      age: athlete.age || "",
+      dateOfBirth: athlete.dateOfBirth || "",
+      birthplace: [athlete.birthPlace?.city, athlete.birthPlace?.country].filter(Boolean).join(", ")
+    };
+    if (!player.name) throw new Error(`ESPN returned no name for athlete ${playerId}`);
+    let stats = {};
+    try {
+      stats = await fetchPlayerStats(player, "nba");
+    } catch (error) {
+      console.error(`Failed to load season stats for NBA leader ${player.name}:`, error);
+    }
+    return { player, value: leader.displayValue || String(leader.value ?? ""), stats };
+  }));
+  return results.flatMap((result, index) => {
+    if (result.status === "rejected") {
+      console.error(`Failed to load NBA leaderboard athlete at rank ${index + 1}:`, result.reason);
+      return [];
+    }
+    return [result.value];
+  });
+}
+
+async function loadFollowedPlayerStats() {
+  const entries = followedPlayers.slice(0, 20);
+  const results = await Promise.allSettled(entries.map(({ player, leagueId }) => fetchPlayerStats(player, leagueId)));
+  return results.flatMap((result, index) => {
+    if (result.status === "rejected") {
+      console.error(`Failed to load stats for followed player ${entries[index].player.name}:`, result.reason);
+      return [];
+    }
+    return [{ ...entries[index], stats: result.value }];
+  }).sort((a, b) => (Number(b.stats.ppg) || 0) - (Number(a.stats.ppg) || 0));
+}
+
+async function renderPlayerLeaderboard() {
+  const requestId = ++nbaLeaderboardRequest;
+  const categoryName = els.nbaPlayerLeaderCategory.value;
+  els.nbaPlayerLeaders.innerHTML = `<div class="skeleton"></div>`;
+  const [leadersResult, followedStats] = await Promise.allSettled([
+    fetchNbaLeagueLeaders(categoryName),
+    loadFollowedPlayerStats()
+  ]);
+  if (requestId !== nbaLeaderboardRequest) return;
+  followedPlayerStats = followedStats.status === "fulfilled" ? followedStats.value : [];
+  if (followedStats.status === "rejected") {
+    console.error("Failed to load followed-player stats for basketball analysis:", followedStats.reason);
+  }
+  if (leadersResult.status === "rejected") {
+    console.error("Failed to load NBA player rankings:", leadersResult.reason);
+    els.nbaPlayerLeaders.innerHTML = `<p class="team-search-message is-error">${escapeHtml(t("leaderboardError"))}</p>`;
+    return;
+  }
+  const leaders = leadersResult.value;
+  if (!leaders.length) {
+    els.nbaPlayerLeaders.innerHTML = `<p class="team-search-message">${escapeHtml(t("playerNotAvailable"))}</p>`;
+    return;
+  }
+  els.nbaPlayerLeaders.innerHTML = `
+    <div class="nba-leaderboard-scroll">
+      <table class="nba-leaderboard">
+        <thead><tr><th>#</th><th>${escapeHtml(t("playerProfile"))}</th><th>${escapeHtml(t(categoryName))}</th><th>PTS</th><th>REB</th><th>AST</th><th>STL</th><th>BLK</th></tr></thead>
+        <tbody>${leaders.map(({ player, value, stats }, index) => {
+          const key = registerPlayer(player, "nba");
+          return `<tr>
+            <td>${index + 1}</td>
+            <td><button class="nba-leader-player" type="button" data-player-key="${escapeHtml(key)}">${escapeHtml(player.name)}</button></td>
+            <td>${escapeHtml(value)}</td><td>${escapeHtml(stats.ppg || "—")}</td><td>${escapeHtml(stats.rpg || "—")}</td>
+            <td>${escapeHtml(stats.apg || "—")}</td><td>${escapeHtml(stats.stl || "—")}</td>
+            <td>${escapeHtml(stats.blk || "—")}</td>
+          </tr>`;
+        }).join("")}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function fetchNbaInjuries() {
+  const data = await fetchJson(ESPN_INJURIES_URL);
+  if (!Array.isArray(data.injuries)) throw new Error("NBA injury feed returned an unexpected response");
+  return data.injuries.flatMap((team) => (Array.isArray(team.injuries) ? team.injuries : [])
+    .map((injury) => ({
+      player: injury.athlete?.displayName || injury.athlete?.shortName || "",
+      team: injury.team?.displayName || team.displayName || "",
+      status: injury.status || "",
+      detail: injury.shortComment || injury.longComment || "",
+      returnDate: injury.details?.returnDate || ""
+    }))
+    .filter((injury) => injury.player));
+}
+
+function renderNbaInjuries(injuries) {
+  cachedNbaInjuries = injuries;
+  if (!injuries.length) {
+    els.nbaInjuries.innerHTML = `<p class="team-search-message">${escapeHtml(t("noInjuries"))}</p>`;
+    return;
+  }
+  els.nbaInjuries.innerHTML = `
+    <ul class="nba-injury-list">${injuries.slice(0, 30).map((injury) => `
+      <li><div class="nba-injury-heading"><strong>${escapeHtml(injury.player)}</strong><span>${escapeHtml(injury.status || t("injuryRadar"))}</span></div>
+        <small>${escapeHtml(injury.team)}</small>${injury.detail ? `<p>${escapeHtml(injury.detail)}</p>` : ""}
+        ${injury.returnDate ? `<small>${escapeHtml(t("returnDate"))}: ${escapeHtml(injury.returnDate)}</small>` : ""}
+      </li>
+    `).join("")}</ul>
+    <a class="player-official-link" href="https://www.espn.com/nba/injuries" target="_blank" rel="noopener noreferrer">ESPN ↗</a>
+  `;
+}
+
+function renderInjuriesDialogList(filterText = "") {
+  const query = String(filterText || "").trim().toLowerCase();
+  const filtered = query
+    ? cachedNbaInjuries.filter((item) =>
+        item.player.toLowerCase().includes(query)
+        || item.team.toLowerCase().includes(query)
+        || (item.status || "").toLowerCase().includes(query))
+    : cachedNbaInjuries;
+  if (!cachedNbaInjuries.length) {
+    els.injuriesDialogContent.innerHTML = `<p class="team-search-message">${escapeHtml(t("noInjuries"))}</p>`;
+    return;
+  }
+  if (!filtered.length) {
+    els.injuriesDialogContent.innerHTML = `<p class="team-search-message">${escapeHtml(t("injuriesNoMatches"))}</p>`;
+    return;
+  }
+  els.injuriesDialogContent.innerHTML = `
+    <ul class="nba-injury-list injuries-dialog-list">${filtered.slice(0, 80).map((injury) => `
+      <li><div class="nba-injury-heading"><strong>${escapeHtml(injury.player)}</strong><span>${escapeHtml(injury.status || t("injuryRadar"))}</span></div>
+        <small>${escapeHtml(injury.team)}</small>${injury.detail ? `<p>${escapeHtml(injury.detail)}</p>` : ""}
+        ${injury.returnDate ? `<small>${escapeHtml(t("returnDate"))}: ${escapeHtml(injury.returnDate)}</small>` : ""}
+      </li>
+    `).join("")}</ul>
+    <a class="player-official-link" href="https://www.espn.com/nba/injuries" target="_blank" rel="noopener noreferrer">ESPN ↗</a>
+  `;
+}
+
+async function openInjuriesDialog() {
+  els.injuriesSearchInput.value = "";
+  if (!els.injuriesDialog.open) els.injuriesDialog.showModal();
+  if (cachedNbaInjuries.length) {
+    renderInjuriesDialogList("");
+  } else {
+    els.injuriesDialogContent.innerHTML = `<div class="skeleton"></div>`;
+  }
+  try {
+    const injuries = await cacheTeamData("nba:injuries", fetchNbaInjuries);
+    cachedNbaInjuries = injuries;
+    renderInjuriesDialogList(els.injuriesSearchInput.value);
+  } catch (error) {
+    console.error("Failed to load injuries dialog:", error);
+    if (!cachedNbaInjuries.length) {
+      els.injuriesDialogContent.innerHTML = `<p class="team-search-message is-error">${escapeHtml(t("injuryLoadError"))}</p>`;
+    }
+  }
+}
+
+function monthDayPage(date) {
+  const [year, month, day] = date.split("-").map(Number);
+  const monthName = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" })
+    .format(new Date(Date.UTC(year, month - 1, day)));
+  return `${monthName}_${day}`;
+}
+
+async function fetchNbaHistory() {
+  const date = getIsraelDate();
+  const title = monthDayPage(date);
+  const url = `${WIKIPEDIA_API_URL}?action=query&prop=extracts&explaintext=1&titles=${encodeURIComponent(title)}&format=json&origin=*`;
+  const data = await fetchJson(url);
+  const page = Object.values(data.query?.pages || {})[0];
+  if (!page?.extract) throw new Error("NBA history page did not return an extract");
+  return page.extract.split(/\r?\n/)
+    .filter((line) => /^\d{3,4}\s+[–-]\s+/.test(line) && /\b(?:NBA|basketball)\b/i.test(line))
+    .slice(0, 5)
+    .map((line) => line.replace(/^\d{3,4}\s+[–-]\s+/, "").slice(0, 180));
+}
+
+function renderNbaHistory(events) {
+  if (!events.length) {
+    els.nbaHistory.innerHTML = `<p class="team-search-message">${escapeHtml(t("noHistoryEvents"))}</p>`;
+    return;
+  }
+  const title = monthDayPage(getIsraelDate()).replace("_", " ");
+  els.nbaHistory.innerHTML = `
+    <ul class="nba-history-list">${events.map((event) => `<li>${escapeHtml(event)}</li>`).join("")}</ul>
+    <a class="player-official-link" href="https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(" ", "_"))}" target="_blank" rel="noopener noreferrer">Wikipedia ↗</a>
+  `;
+}
+
+async function fetchEuroleagueAllPlayers() {
+  const data = await cacheTeamData("euroleague:all-players", () => fetchJson(EURO_ROSTER_URL));
+  const raw = Array.isArray(data.data) ? data.data : [];
+  return raw
+    .map((entry) => {
+      const person = entry.person || entry;
+      const club = entry.club || {};
+      const name = person.name || [person.firstName, person.lastName].filter(Boolean).join(" ").trim();
+      const id = person.code || entry.code || "";
+      if (!name || !id) return null;
+      return {
+        player: {
+          id,
+          name,
+          teamName: club.name || club.tvCode || club.code || "",
+          position: entry.positionName || entry.position || "",
+          height: person.height ? `${(Number(person.height) / 100).toFixed(2)} m` : "",
+          image: entry.images?.headshot || entry.images?.action || ""
+        },
+        value: club.tvCode || club.code || "EL",
+        teamName: club.name || club.code || "EuroLeague",
+        position: entry.positionName || entry.position || ""
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.player.name.localeCompare(b.player.name));
+}
+
+async function fetchIsraelLeaguePlayers() {
+  const standings = await cacheTeamData("standings:israel", fetchIsraelStandings).catch(() => []);
+  const teams = standings.flatMap((group) => (group.rows || []).map((row) => row.team)).slice(0, 6);
+  const rosterResults = await Promise.allSettled(
+    teams.map((team) => fetchIsraelRoster(team).then((players) => ({ team, players })))
+  );
+  const seen = new Set();
+  const list = [];
+  rosterResults.forEach((result) => {
+    if (result.status !== "fulfilled") return;
+    const { team, players } = result.value;
+    players.forEach((player) => {
+      const key = String(player.id || player.name);
+      if (!player.name || seen.has(key)) return;
+      seen.add(key);
+      list.push({
+        player: { ...player, teamName: team.name },
+        value: player.position || "",
+        teamName: team.name,
+        position: player.position || ""
+      });
+    });
+  });
+  return list.sort((a, b) => a.player.name.localeCompare(b.player.name));
+}
+
+function renderPlayersPanelTable() {
+  const query = String(els.playersPanelSearch.value || "").trim().toLowerCase();
+  const rows = query
+    ? playersPanelRows.filter((row) =>
+        row.player.name.toLowerCase().includes(query)
+        || (row.teamName || "").toLowerCase().includes(query)
+        || (row.position || "").toLowerCase().includes(query))
+    : playersPanelRows;
+  if (!rows.length) {
+    els.playersPanelContent.innerHTML = `<p class="team-search-message">${escapeHtml(t("noPlayersFound"))}</p>`;
+    return;
+  }
+  if (playersPanelLeague === "nba") {
+    const categoryName = els.playersPanelCategory.value;
+    els.playersPanelContent.innerHTML = `
+      <div class="nba-leaderboard-scroll">
+        <table class="nba-leaderboard">
+          <thead><tr><th>#</th><th>${escapeHtml(t("playerProfile"))}</th><th>${escapeHtml(t(categoryName))}</th><th>PTS</th><th>REB</th><th>AST</th><th>STL</th><th>BLK</th></tr></thead>
+          <tbody>${rows.map(({ player, value, stats }, index) => {
+            const key = registerPlayer(player, "nba");
+            return `<tr>
+              <td>${index + 1}</td>
+              <td><button class="nba-leader-player" type="button" data-player-key="${escapeHtml(key)}">${escapeHtml(player.name)}</button></td>
+              <td>${escapeHtml(value)}</td><td>${escapeHtml(stats?.ppg || "—")}</td><td>${escapeHtml(stats?.rpg || "—")}</td>
+              <td>${escapeHtml(stats?.apg || "—")}</td><td>${escapeHtml(stats?.stl || "—")}</td>
+              <td>${escapeHtml(stats?.blk || "—")}</td>
+            </tr>`;
+          }).join("")}</tbody>
+        </table>
+      </div>
+      <a class="player-official-link" href="https://www.espn.com/nba/stats" target="_blank" rel="noopener noreferrer">${escapeHtml(t("fullNbaStats"))}</a>
+    `;
+    return;
+  }
+  const sourceNote = playersPanelLeague === "euroleague" ? t("euroPlayersSource") : t("israelPlayersSource");
+  const officialLink = playersPanelLeague === "euroleague"
+    ? `<a class="player-official-link" href="https://www.euroleaguebasketball.net/euroleague/stats/players/" target="_blank" rel="noopener noreferrer">${escapeHtml(t("fullEuroStats"))}</a>`
+    : `<a class="player-official-link" href="https://basket.co.il/stats.asp" target="_blank" rel="noopener noreferrer">${escapeHtml(t("fullIsraelStats"))}</a>`;
+  els.playersPanelContent.innerHTML = `
+    <p class="players-panel-note">${escapeHtml(sourceNote)}</p>
+    <div class="nba-leaderboard-scroll">
+      <table class="nba-leaderboard">
+        <thead><tr><th>#</th><th>${escapeHtml(t("playerProfile"))}</th><th>${escapeHtml(t("team"))}</th><th>${escapeHtml(t("playerPosition"))}</th></tr></thead>
+        <tbody>${rows.slice(0, 120).map(({ player, teamName, position }, index) => {
+          const key = registerPlayer(player, playersPanelLeague);
+          return `<tr>
+            <td>${index + 1}</td>
+            <td><button class="nba-leader-player" type="button" data-player-key="${escapeHtml(key)}">${escapeHtml(player.name)}</button></td>
+            <td>${escapeHtml(teamName || "—")}</td>
+            <td>${escapeHtml(playerPosition(position) || "—")}</td>
+          </tr>`;
+        }).join("")}</tbody>
+      </table>
+    </div>
+    ${officialLink}
+  `;
+}
+
+async function loadPlayersPanel() {
+  const requestId = ++playersPanelRequest;
+  playersPanelLeague = activeLeague;
+  els.playersPanelCategoryWrap.hidden = activeLeague !== "nba";
+  els.playersPanelContent.innerHTML = `<div class="skeleton"></div>`;
+  try {
+    let rows = [];
+    if (activeLeague === "nba") {
+      rows = await fetchNbaLeagueLeaders(els.playersPanelCategory.value);
+    } else if (activeLeague === "euroleague") {
+      rows = await fetchEuroleagueAllPlayers();
+    } else {
+      rows = await fetchIsraelLeaguePlayers();
+    }
+    if (requestId !== playersPanelRequest) return;
+    playersPanelRows = rows;
+    renderPlayersPanelTable();
+  } catch (error) {
+    if (requestId !== playersPanelRequest) return;
+    console.error("Failed to load league player rankings:", error);
+    els.playersPanelContent.innerHTML = `<p class="team-search-message is-error">${escapeHtml(t("leaderboardError"))}</p>`;
+  }
+}
+
+async function loadNbaDashboard(force = false) {
+  if (activeLeague !== "nba") return;
+  const requestId = ++nbaDashboardRequest;
+  if (force) {
+    dataCache.delete(`nba:history:${getIsraelDate()}`);
+  }
+  els.nbaHistory.innerHTML = `<div class="skeleton"></div>`;
+  try {
+    const history = await cacheTeamData(`nba:history:${getIsraelDate()}`, fetchNbaHistory);
+    if (requestId !== nbaDashboardRequest || activeLeague !== "nba") return;
+    renderNbaHistory(history);
+  } catch (error) {
+    if (requestId !== nbaDashboardRequest || activeLeague !== "nba") return;
+    console.error("Failed to load NBA historical events:", error);
+    els.nbaHistory.innerHTML = `<p class="team-search-message is-error">${escapeHtml(t("historyLoadError"))}</p>`;
+  }
+}
+
 async function loadTeamSearch() {
   const requestId = ++teamSearchRequestId;
   const query = normalizeTeamIdentity(els.teamSearch.value);
@@ -1874,7 +2609,137 @@ function renderGameDialog(game, leagueId) {
       <span>${escapeHtml(game.time || t("noTime"))}</span>
       ${venue}
     </div>
+    ${leagueId === "nba" && game.id && ["final", "live"].includes(game.status)
+      ? `<section class="nba-game-lineups" id="nba-game-lineups" aria-live="polite">
+          <h3>${escapeHtml(t("lineupTitle"))}</h3><div class="team-profile-loading"><div class="skeleton"></div></div>
+        </section>`
+      : ""}
   `;
+  if (leagueId === "nba" && game.id && ["final", "live"].includes(game.status)) {
+    loadNbaGameLineups(game, activeGameDetail);
+  }
+}
+
+function buildNbaLineupPeriods(summary) {
+  const teams = new Map();
+  for (const teamBox of summary.boxscore?.players || []) {
+    const teamId = String(teamBox.team?.id || "");
+    const athletes = teamBox.statistics?.[0]?.athletes || [];
+    const players = new Map(athletes
+      .filter((entry) => entry.athlete?.id)
+      .map((entry) => [String(entry.athlete.id), entry.athlete.displayName || entry.athlete.shortName || ""]));
+    const starters = athletes.filter((entry) => entry.starter && entry.athlete?.id)
+      .map((entry) => String(entry.athlete.id)).slice(0, 5);
+    if (teamId && starters.length === 5) {
+      teams.set(teamId, {
+        name: teamBox.team.displayName || teamBox.team.name || "",
+        players,
+        lineup: starters,
+        segmentStart: "12:00"
+      });
+    }
+  }
+  if (teams.size !== 2 || !Array.isArray(summary.plays)) return [];
+
+  const periods = [];
+  let currentPeriod = 1;
+  let periodSegments = [];
+  let periodSubstitutions = [];
+  const addSegmentsThrough = (endClock) => {
+    for (const team of teams.values()) {
+      if (team.lineup.length !== 5) continue;
+      periodSegments.push({
+        team: team.name,
+        from: team.segmentStart,
+        to: endClock,
+        players: team.lineup.map((id) => team.players.get(id)).filter(Boolean)
+      });
+      team.segmentStart = endClock;
+    }
+  };
+  const flushPeriod = () => {
+    addSegmentsThrough("0:00");
+    periods.push({ number: currentPeriod, segments: periodSegments, substitutions: periodSubstitutions });
+  };
+  const plays = [...summary.plays].sort((a, b) => Number(a.sequenceNumber) - Number(b.sequenceNumber));
+  for (const play of plays) {
+    const period = Number(play.period?.number) || currentPeriod;
+    if (period !== currentPeriod) {
+      flushPeriod();
+      currentPeriod = period;
+      periodSegments = [];
+      periodSubstitutions = [];
+      for (const team of teams.values()) team.segmentStart = period > 4 ? "5:00" : "12:00";
+    }
+    if (play.type?.text !== "Substitution") continue;
+    const team = teams.get(String(play.team?.id || ""));
+    const incoming = String(play.participants?.[0]?.athlete?.id || "");
+    const outgoing = String(play.participants?.[1]?.athlete?.id || "");
+    const clock = play.clock?.displayValue || "";
+    if (!team || !incoming || !outgoing || !team.players.has(incoming) || !team.players.has(outgoing)) continue;
+    if (!team.lineup.includes(outgoing)) continue;
+    if (team.lineup.length === 5) {
+      periodSegments.push({
+        team: team.name,
+        from: team.segmentStart,
+        to: clock,
+        players: team.lineup.map((id) => team.players.get(id)).filter(Boolean)
+      });
+    }
+    team.lineup = team.lineup.filter((id) => id !== outgoing);
+    if (!team.lineup.includes(incoming)) team.lineup.push(incoming);
+    team.segmentStart = clock;
+    periodSubstitutions.push({
+      clock,
+      team: team.name,
+      text: play.text || ""
+    });
+  }
+  if (periodSegments.length || periodSubstitutions.length) flushPeriod();
+  return periods;
+}
+
+function renderNbaLineupPeriods(periods) {
+  const container = document.getElementById("nba-game-lineups");
+  if (!container) return;
+  if (!periods.length) {
+    container.innerHTML = `<h3>${escapeHtml(t("lineupTitle"))}</h3><p class="team-search-message">${escapeHtml(t("lineupUnavailable"))}</p>`;
+    return;
+  }
+  container.innerHTML = `
+    <h3>${escapeHtml(t("lineupTitle"))}</h3>
+    ${periods.map((period) => `
+      <details class="nba-lineup-period" ${period.number === 1 ? "open" : ""}>
+        <summary>${escapeHtml(period.number <= 4 ? `Q${period.number}` : `OT${period.number - 4}`)}</summary>
+        <div class="nba-lineup-teams">${[...new Set(period.segments.map((segment) => segment.team))].map((teamName) => `
+          <section><h4>${escapeHtml(teamName)}</h4><ol>${period.segments.filter((segment) => segment.team === teamName).map((segment) => `
+            <li><time>${escapeHtml(segment.from)}–${escapeHtml(segment.to)}</time><span>${segment.players.map(escapeHtml).join(", ")}</span></li>
+          `).join("")}</ol></section>
+        `).join("")}</div>
+        ${period.substitutions.length ? `<h4>${escapeHtml(t("substitutions"))}</h4>
+          <ul class="nba-substitution-list">${period.substitutions.map((substitution) => `
+            <li><time>${escapeHtml(substitution.clock)}</time><span>${escapeHtml(substitution.team)}</span>${escapeHtml(substitution.text)}</li>
+          `).join("")}</ul>` : ""}
+      </details>
+    `).join("")}
+    <a class="player-official-link" href="https://www.espn.com/nba/scoreboard" target="_blank" rel="noopener noreferrer">ESPN ↗</a>
+  `;
+}
+
+async function loadNbaGameLineups(game, details) {
+  try {
+    const summary = await cacheTeamData(`nba:game-summary:${game.id}`, () => fetchJson(
+      `${ESPN_GAME_SUMMARY_URL}?event=${encodeURIComponent(game.id)}`
+    ));
+    if (activeGameDetail !== details || !els.gameDialog.open) return;
+    renderNbaLineupPeriods(buildNbaLineupPeriods(summary));
+  } catch (error) {
+    console.error(`Failed to load lineups for NBA game ${game.id}:`, error);
+    const container = document.getElementById("nba-game-lineups");
+    if (container && activeGameDetail === details) {
+      container.innerHTML = `<h3>${escapeHtml(t("lineupTitle"))}</h3><p class="team-search-message is-error">${escapeHtml(t("lineupUnavailable"))}</p>`;
+    }
+  }
 }
 
 function findTeamStanding(team, groups) {
@@ -1949,7 +2814,7 @@ function renderTeamUpcomingGames(games, team, leagueId) {
 
 function renderTeamProfile(profile, results) {
   const { team, leagueId } = profile;
-  const [rosterResult, scheduleResult, standingResult] = results;
+  const [rosterResult, scheduleResult, standingResult, coachResult] = results;
   let standingHtml;
   if (standingResult.status === "rejected") {
     standingHtml = emptyState(t("standingsError"), t("standingsDetail"));
@@ -1972,6 +2837,7 @@ function renderTeamProfile(profile, results) {
     ? emptyState(t("teamScheduleError"), t("retrySoon"))
     : renderTeamUpcomingGames(scheduleResult.value, team, leagueId);
   const rosterCount = rosterResult.status === "fulfilled" ? rosterResult.value.length : "";
+  const coachName = coachResult?.status === "fulfilled" ? coachResult.value : "";
 
   els.gameDialog.classList.add("team-profile-dialog");
   els.gameDialog.classList.remove("has-winner");
@@ -1987,6 +2853,12 @@ function renderTeamProfile(profile, results) {
         </div>
         ${standingHtml}
       </header>
+      ${leagueId === "nba" ? `
+        <section class="team-profile-section">
+          <h3>${escapeHtml(t("headCoach"))}</h3>
+          <p class="team-coach-name">${escapeHtml(coachName || t("noCoachInfo"))}</p>
+        </section>
+      ` : ""}
       <section class="team-profile-section">
         <h3>${escapeHtml(t("roster"))}<span>${rosterCount}</span></h3>
         ${rosterHtml}
@@ -2003,10 +2875,11 @@ async function loadTeamProfile(profile, requestId) {
   const results = await Promise.allSettled([
     fetchTeamRoster(profile.team, profile.leagueId),
     fetchTeamSchedule(profile.team, profile.leagueId),
-    fetchStandings(profile.leagueId).then((groups) => findTeamStanding(profile.team, groups))
+    fetchStandings(profile.leagueId).then((groups) => findTeamStanding(profile.team, groups)),
+    profile.leagueId === "nba" ? fetchNbaHeadCoach(profile.team) : Promise.resolve("")
   ]);
   if (requestId !== teamProfileRequestId || activeTeamProfile?.key !== profile.key) return;
-  const sections = ["team roster", "team schedule", "team standings"];
+  const sections = ["team roster", "team schedule", "team standings", "team head coach"];
   results.forEach((result, index) => {
     if (result.status === "rejected") {
       console.error(`Failed to load ${sections[index]} for ${teamName(profile.team)}:`, result.reason);
@@ -2016,14 +2889,207 @@ async function loadTeamProfile(profile, requestId) {
   renderTeamProfile(profile, results);
 }
 
-function renderPlayerProfileLoading(player) {
+function playerFollowButtonMarkup(profile) {
+  const following = isFollowingPlayer(profile.leagueId, profile.player);
+  return `<button class="player-follow-button" type="button" data-player-follow
+    aria-pressed="${following}">${escapeHtml(t(following ? "unfollowPlayer" : "followPlayer"))}</button>`;
+}
+
+function loadFantasyTeam() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FANTASY_TEAM_STORAGE_KEY) || "[]");
+    return Array.isArray(raw) ? raw.slice(0, MAX_FANTASY_PLAYERS) : [];
+  } catch {
+    return [];
+  }
+}
+
+let fantasyTeam = loadFantasyTeam();
+
+function saveFantasyTeam() {
+  try {
+    localStorage.setItem(FANTASY_TEAM_STORAGE_KEY, JSON.stringify(fantasyTeam));
+  } catch (error) {
+    console.error("Failed to save fantasy team:", error);
+  }
+}
+
+function fantasyPlayerKey(leagueId, player) {
+  return `${leagueId}:${player.id || player.name}`;
+}
+
+function isInFantasyTeam(leagueId, player) {
+  const key = fantasyPlayerKey(leagueId, player);
+  return fantasyTeam.some((entry) => entry.key === key);
+}
+
+function suggestFantasySlot(positionText) {
+  const pos = String(positionText || "").toLowerCase();
+  if (/point|\bpg\b|רכז/.test(pos)) return "PG";
+  if (/shooting|\bsg\b|קלע/.test(pos)) return "SG";
+  if (/small|\bsf\b/.test(pos)) return "SF";
+  if (/power|\bpf\b/.test(pos)) return "PF";
+  if (/center|\bc\b|סנטר/.test(pos)) return "C";
+  const taken = new Set(fantasyTeam.map((entry) => entry.slot));
+  return ["PG", "SG", "SF", "PF", "C"].find((slot) => !taken.has(slot)) || "BENCH";
+}
+
+function syncFantasyStatsForEntry(entry, stats) {
+  if (!entry || !stats) return false;
+  let changed = false;
+  const fields = ["ppg", "rpg", "apg", "stl", "blk"];
+  entry.stats = entry.stats || {};
+  fields.forEach((field) => {
+    const val = stats[field] ?? "";
+    if (val !== "" && entry.stats[field] !== val) {
+      entry.stats[field] = val;
+      changed = true;
+    }
+  });
+  if (stats.position && !entry.player.position) {
+    entry.player.position = stats.position;
+    changed = true;
+  }
+  return changed;
+}
+
+async function refreshMissingFantasyStats() {
+  const missing = fantasyTeam.filter((entry) => !entry.stats?.ppg && !entry.stats?.rpg && !entry.stats?.apg);
+  if (!missing.length) return;
+  const results = await Promise.allSettled(
+    missing.map((entry) => fetchPlayerStats(entry.player, entry.leagueId).then((stats) => ({ entry, stats })))
+  );
+  let anyChanged = false;
+  results.forEach((result) => {
+    if (result.status === "fulfilled" && syncFantasyStatsForEntry(result.value.entry, result.value.stats)) {
+      anyChanged = true;
+    }
+  });
+  if (anyChanged) {
+    saveFantasyTeam();
+    renderFantasyTeam();
+  }
+}
+
+function toggleFantasyPlayer(profile) {
+  const key = fantasyPlayerKey(profile.leagueId, profile.player);
+  const existingIndex = fantasyTeam.findIndex((entry) => entry.key === key);
+  if (existingIndex >= 0) {
+    fantasyTeam.splice(existingIndex, 1);
+  } else {
+    if (fantasyTeam.length >= MAX_FANTASY_PLAYERS) {
+      alert(t("fantasyFull"));
+      return;
+    }
+    const stats = profile.statsResult?.status === "fulfilled" ? profile.statsResult.value : {};
+    const teamName = profile.player.teamName || activeTeamProfile?.team?.name || "";
+    const entry = {
+      key,
+      leagueId: profile.leagueId,
+      player: {
+        id: profile.player.id,
+        name: profile.player.name,
+        image: profile.player.image || "",
+        position: stats.position || profile.player.position || "",
+        teamName
+      },
+      stats: {
+        ppg: stats.ppg || "",
+        rpg: stats.rpg || "",
+        apg: stats.apg || "",
+        stl: stats.stl || "",
+        blk: stats.blk || ""
+      },
+      slot: suggestFantasySlot(stats.position || profile.player.position)
+    };
+    fantasyTeam.push(entry);
+    if (!entry.stats.ppg && !entry.stats.rpg && !entry.stats.apg) {
+      fetchPlayerStats(entry.player, entry.leagueId)
+        .then((fetched) => {
+          if (syncFantasyStatsForEntry(entry, fetched)) {
+            saveFantasyTeam();
+            renderFantasyTeam();
+          }
+        })
+        .catch(() => {});
+    }
+  }
+  saveFantasyTeam();
+  renderFantasyTeam();
+  renderPlayerProfileIfOpen();
+}
+
+function playerFantasyButtonMarkup(profile) {
+  const inTeam = isInFantasyTeam(profile.leagueId, profile.player);
+  return `<button class="player-fantasy-button${inTeam ? " is-active" : ""}" type="button" data-player-fantasy
+    aria-pressed="${inTeam}">${escapeHtml(t(inTeam ? "fantasyRemovePlayer" : "fantasyAddPlayer"))}</button>`;
+}
+
+function renderFantasyTeam() {
+  if (!els.fantasySummary || !els.fantasyRoster) return;
+  const totalPpg = fantasyTeam.reduce((sum, entry) => sum + (Number(entry.stats?.ppg) || 0), 0);
+  const totalRpg = fantasyTeam.reduce((sum, entry) => sum + (Number(entry.stats?.rpg) || 0), 0);
+  const totalApg = fantasyTeam.reduce((sum, entry) => sum + (Number(entry.stats?.apg) || 0), 0);
+  const totalStl = fantasyTeam.reduce((sum, entry) => sum + (Number(entry.stats?.stl) || 0), 0);
+  const totalBlk = fantasyTeam.reduce((sum, entry) => sum + (Number(entry.stats?.blk) || 0), 0);
+  els.fantasySummary.innerHTML = `
+    <div class="fantasy-stat"><strong>${fantasyTeam.length}/${MAX_FANTASY_PLAYERS}</strong><span>${escapeHtml(t("fantasyPlayersCount"))}</span></div>
+    <div class="fantasy-stat"><strong>${totalPpg ? totalPpg.toFixed(1) : "—"}</strong><span>${escapeHtml(t("fantasyTotalPpg"))}</span></div>
+    <div class="fantasy-stat"><strong>${totalRpg ? totalRpg.toFixed(1) : "—"}</strong><span>${escapeHtml(t("fantasyTotalRpg"))}</span></div>
+    <div class="fantasy-stat"><strong>${totalApg ? totalApg.toFixed(1) : "—"}</strong><span>${escapeHtml(t("fantasyTotalApg"))}</span></div>
+    <div class="fantasy-stat"><strong>${totalStl ? totalStl.toFixed(1) : "—"}</strong><span>${escapeHtml(t("fantasyTotalStl"))}</span></div>
+    <div class="fantasy-stat"><strong>${totalBlk ? totalBlk.toFixed(1) : "—"}</strong><span>${escapeHtml(t("fantasyTotalBlk"))}</span></div>
+  `;
+  els.fantasyClearButton.hidden = fantasyTeam.length === 0;
+  if (!fantasyTeam.length) {
+    els.fantasyRoster.innerHTML = `<p class="team-search-message">${escapeHtml(t("fantasyEmpty"))}</p>`;
+    return;
+  }
+  const slotOptions = ["PG", "SG", "SF", "PF", "C", "BENCH"];
+  els.fantasyRoster.innerHTML = fantasyTeam.map((entry) => {
+    const regKey = registerPlayer(entry.player, entry.leagueId);
+    const leagueLabel = localizedLeagueName(LEAGUES[entry.leagueId] || LEAGUES.nba);
+    const statLine = [
+      entry.stats?.ppg ? `${entry.stats.ppg} PPG` : "",
+      entry.stats?.rpg ? `${entry.stats.rpg} RPG` : "",
+      entry.stats?.apg ? `${entry.stats.apg} APG` : "",
+      entry.stats?.stl ? `${entry.stats.stl} STL` : "",
+      entry.stats?.blk ? `${entry.stats.blk} BLK` : ""
+    ].filter(Boolean).join(" · ");
+    return `
+      <div class="fantasy-player-row">
+        <select class="fantasy-slot-select" data-fantasy-slot="${escapeHtml(entry.key)}" aria-label="Position">
+          ${slotOptions.map((slot) => `<option value="${slot}"${entry.slot === slot ? " selected" : ""}>${escapeHtml(t(`fantasySlot${slot}`))}</option>`).join("")}
+        </select>
+        <div class="fantasy-player-info">
+          <button class="nba-leader-player" type="button" data-player-key="${escapeHtml(regKey)}">${escapeHtml(entry.player.name)}</button>
+          <small>${escapeHtml([entry.player.teamName, leagueLabel].filter(Boolean).join(" · "))}${statLine ? ` · ${escapeHtml(statLine)}` : ""}</small>
+        </div>
+        <button class="fantasy-remove-button" type="button" data-fantasy-remove="${escapeHtml(entry.key)}" aria-label="${escapeHtml(t("fantasyRemovePlayer"))}">×</button>
+      </div>
+    `;
+  }).join("");
+}
+
+function openFantasyDialog() {
+  renderFantasyTeam();
+  if (!els.fantasyDialog.open) els.fantasyDialog.showModal();
+  refreshMissingFantasyStats();
+}
+
+function renderPlayerProfileLoading(profile) {
+  const { player } = profile;
   els.gameDialog.classList.remove("has-winner");
   els.gameDialog.classList.add("team-profile-dialog");
   els.gameDialog.querySelector(".eyebrow span[data-i18n]").textContent = t("playerProfile");
   els.gameDialogTitle.textContent = player.name;
   els.gameDialogContent.innerHTML = `
     <div class="player-profile">
-      <button class="player-profile-back" type="button" data-player-back>${escapeHtml(t("backToRoster"))}</button>
+      <div class="player-profile-actions">
+        ${activeTeamProfile ? `<button class="player-profile-back" type="button" data-player-back>${escapeHtml(t("backToRoster"))}</button>` : ""}
+        ${playerFollowButtonMarkup(profile)}
+        ${playerFantasyButtonMarkup(profile)}
+      </div>
       <div class="team-profile-loading">
         <div class="skeleton"></div>
         <div class="skeleton"></div>
@@ -2040,22 +3106,30 @@ function renderPlayerProfile(profile, statsResult) {
   const birthplace = player.birthplace || stats.birthplace || "";
   const nationality = stats.nationality || player.nationality || "";
   const height = stats.detail || player.detail || "";
+  const currentTeam = player.teamName || activeTeamProfile?.team?.name || "";
   const facts = [
+    { label: t("playerCurrentTeam"), value: currentTeam },
     { label: t("playerAge"), value: age },
     { label: t("playerPosition"), value: position },
     { label: t("playerBorn"), value: birthplace },
     { label: t("playerNationality"), value: nationality },
     { label: t("playerHeight"), value: height }
   ].filter((fact) => fact.value);
-  const averages = [
+  const averageStats = [
     { label: t("pointsPerGame"), value: stats.ppg },
     { label: t("reboundsPerGame"), value: stats.rpg },
-    { label: t("assistsPerGame"), value: stats.apg }
+    { label: t("assistsPerGame"), value: stats.apg },
+    { label: "STL", value: stats.stl },
+    { label: "BLK", value: stats.blk }
   ].filter((stat) => stat.value !== "" && stat.value != null);
+  const allStats = Array.isArray(stats.allStats) ? stats.allStats : [];
+  const statCards = allStats.length
+    ? allStats.map((stat) => ({ label: stat.label, value: stat.value }))
+    : averageStats;
   const statsHtml = statsResult.status === "rejected"
     ? emptyState(t("playerStatsError"), t("retrySoon"))
-    : averages.length
-      ? `<div class="player-stat-grid">${averages.map((stat) => `
+    : statCards.length
+      ? `<div class="player-stat-grid">${statCards.map((stat) => `
           <div class="player-stat-card"><strong>${escapeHtml(stat.value)}</strong><span>${escapeHtml(stat.label)}</span></div>
         `).join("")}</div>`
       : emptyState(t("playerStatsUnavailable"));
@@ -2069,7 +3143,11 @@ function renderPlayerProfile(profile, statsResult) {
   els.gameDialogTitle.textContent = player.name;
   els.gameDialogContent.innerHTML = `
     <div class="player-profile">
-      <button class="player-profile-back" type="button" data-player-back>${escapeHtml(t("backToRoster"))}</button>
+      <div class="player-profile-actions">
+        ${activeTeamProfile ? `<button class="player-profile-back" type="button" data-player-back>${escapeHtml(t("backToRoster"))}</button>` : ""}
+        ${playerFollowButtonMarkup(profile)}
+        ${playerFantasyButtonMarkup(profile)}
+      </div>
       <header class="player-profile-overview">
         ${player.image
           ? `<img class="player-profile-photo" src="${escapeHtml(player.image)}" alt="" loading="lazy">`
@@ -2079,12 +3157,38 @@ function renderPlayerProfile(profile, statsResult) {
         </div>
       </header>
       <section class="team-profile-section">
-        <h3>${escapeHtml(t("playerSeasonStats"))}</h3>
+        <h3>${escapeHtml(allStats.length ? t("playerRosterStats") : t("playerSeasonStats"))}</h3>
         ${statsHtml}
+      </section>
+      <section class="team-profile-section player-career-section" id="player-career-section">
+        <h3>${escapeHtml(t("playerCareerTitle"))}</h3>
+        ${currentTeam ? `<div class="player-current-team-badge">${escapeHtml(t("playerCurrentTeam"))}: <strong>${escapeHtml(currentTeam)}</strong></div>` : ""}
+        <div id="player-career-wiki"><p class="team-search-message">${escapeHtml(t("playerCareerLoading"))}</p></div>
       </section>
       ${officialUrl ? `<a class="player-official-link" href="${escapeHtml(officialUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("officialPlayerProfile"))} ↗</a>` : ""}
     </div>
   `;
+}
+
+async function loadPlayerCareerHistory(profile, requestId) {
+  try {
+    const wikiInfo = await fetchBasketballWikipediaSummary(profile.player.name);
+    if (requestId !== playerProfileRequestId || activePlayerProfile?.key !== profile.key) return;
+    const container = document.getElementById("player-career-wiki");
+    if (!container) return;
+    if (!wikiInfo) {
+      container.innerHTML = `<p class="team-search-message">${escapeHtml(t("playerCareerUnavailable"))}</p>`;
+      return;
+    }
+    container.innerHTML = `
+      <p class="player-career-extract">${escapeHtml(wikiInfo.extract)}</p>
+      <a class="player-official-link" href="${escapeHtml(wikiInfo.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("scorerAiWikiLabel"))} ↗</a>
+    `;
+  } catch (error) {
+    if (requestId !== playerProfileRequestId || activePlayerProfile?.key !== profile.key) return;
+    const container = document.getElementById("player-career-wiki");
+    if (container) container.innerHTML = `<p class="team-search-message">${escapeHtml(t("playerCareerUnavailable"))}</p>`;
+  }
 }
 
 async function loadPlayerProfile(profile, requestId) {
@@ -2094,17 +3198,32 @@ async function loadPlayerProfile(profile, requestId) {
     console.error(`Failed to load player stats for ${profile.player.name}:`, statsResult.reason);
   }
   profile.statsResult = statsResult;
+  if (statsResult.status === "fulfilled") {
+    const existing = fantasyTeam.find((entry) => entry.key === fantasyPlayerKey(profile.leagueId, profile.player));
+    if (existing && syncFantasyStatsForEntry(existing, statsResult.value)) {
+      saveFantasyTeam();
+      renderFantasyTeam();
+    }
+  }
   renderPlayerProfile(profile, statsResult);
+  loadPlayerCareerHistory(profile, requestId);
 }
 
 function showPlayerDialog(key) {
   const details = playerDetailsByKey.get(key);
-  if (!details || !activeTeamProfile) return;
+  if (!details) return;
   activeGameDetail = null;
   activePlayerProfile = { ...details, key, statsResult: null };
   const requestId = ++playerProfileRequestId;
-  renderPlayerProfileLoading(activePlayerProfile.player);
+  renderPlayerProfileLoading(activePlayerProfile);
+  if (!els.gameDialog.open) els.gameDialog.showModal();
   loadPlayerProfile(activePlayerProfile, requestId);
+}
+
+function renderPlayerProfileIfOpen() {
+  if (!activePlayerProfile || !els.gameDialog.open) return;
+  if (activePlayerProfile.statsResult) renderPlayerProfile(activePlayerProfile, activePlayerProfile.statsResult);
+  else renderPlayerProfileLoading(activePlayerProfile);
 }
 
 function returnToTeamRoster() {
@@ -2154,6 +3273,152 @@ function showTeamDialog(key) {
   loadTeamProfile(activeTeamProfile, requestId);
 }
 
+let winnerAnnouncementTimer = null;
+let winnerVoices = [];
+
+function loadWinnerVoices() {
+  try {
+    if ("speechSynthesis" in window) {
+      winnerVoices = window.speechSynthesis.getVoices() || [];
+    }
+  } catch (_) {}
+}
+
+if ("speechSynthesis" in window) {
+  loadWinnerVoices();
+  window.speechSynthesis.addEventListener("voiceschanged", loadWinnerVoices);
+}
+
+function pickCoolAnnouncerVoice(language = activeLanguage) {
+  if (!winnerVoices.length) loadWinnerVoices();
+  const preferred = language === "he"
+    ? [
+        /microsoft.*(?:avri|hila).*(?:natural|online)/i,
+        /google.*(?:hebrew|עברית)/i,
+        /(?:carmit|asaf)/i,
+        /^he[-_]?il/i,
+        /^he\b/i
+      ]
+    : [
+        /microsoft.*(?:andrew|guy|christopher|brian|steffan|ryan|davis).*(?:natural|online)/i,
+        /google uk english male/i,
+        /google us english/i,
+        /(?:daniel|alex|aaron|fred|arthur|oliver|tom)/i,
+        /^en[-_](?:us|gb|ca|au)/i
+      ];
+  for (const pattern of preferred) {
+    const match = winnerVoices.find((voice) => pattern.test(voice.name) || pattern.test(voice.lang));
+    if (match) return match;
+  }
+  return null;
+}
+
+function stopWinnerAnnouncement() {
+  if (winnerAnnouncementTimer) {
+    clearTimeout(winnerAnnouncementTimer);
+    winnerAnnouncementTimer = null;
+  }
+  try {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  } catch (_) {}
+}
+
+function playWinnerFanfare(stage = "intro") {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const addTone = (freq, start, duration, type = "sawtooth", peak = 0.08) => {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(type === "sawtooth" ? 1600 : 2400, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + duration + 0.02);
+    };
+
+    if (stage === "intro") {
+      // Deep arena drum hit + rising brass stab
+      addTone(98, now, 0.35, "sine", 0.22);
+      addTone(130.81, now + 0.04, 0.42, "triangle", 0.14);
+      addTone(392.0, now + 0.12, 0.26, "sawtooth", 0.055);
+      addTone(493.88, now + 0.22, 0.28, "sawtooth", 0.055);
+      addTone(587.33, now + 0.32, 0.45, "sawtooth", 0.06);
+      setTimeout(() => ctx.close().catch(() => {}), 1000);
+    } else {
+      // Big triumphant chord hit for the winning team
+      addTone(130.81, now, 0.75, "sine", 0.2);
+      [261.63, 329.63, 392.0, 523.25, 659.25].forEach((freq, i) => {
+        addTone(freq, now + i * 0.02, 0.75, "sawtooth", 0.045);
+      });
+      setTimeout(() => ctx.close().catch(() => {}), 1100);
+    }
+  } catch (_) {}
+}
+
+function announceGameWinner(game) {
+  stopWinnerAnnouncement();
+  if (!game || game.status !== "final") return;
+  const winnerTeam = game.homeWinner ? game.home : game.awayWinner ? game.away : null;
+  if (!winnerTeam) return;
+  const isHe = activeLanguage === "he";
+  const winnerName = isHe ? (winnerTeam.name || winnerTeam.nameEn || "") : (winnerTeam.nameEn || winnerTeam.name || "");
+  if (!winnerName) return;
+
+  playWinnerFanfare("intro");
+
+  if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return;
+  try {
+    const voice = pickCoolAnnouncerVoice(activeLanguage);
+    const introText = isHe ? "והמנצחת היא..." : "And the winner is...";
+    const targetLang = voice?.lang || (isHe ? "he-IL" : "en-US");
+
+    const intro = new SpeechSynthesisUtterance(introText);
+    intro.lang = targetLang;
+    if (voice) intro.voice = voice;
+    intro.rate = isHe ? 0.92 : 0.88;
+    intro.pitch = isHe ? 0.88 : 0.84;
+    intro.volume = 1;
+
+    const teamSpeech = new SpeechSynthesisUtterance(`${winnerName}!`);
+    teamSpeech.lang = isHe && /[a-z]/i.test(winnerName) && !/[\u0590-\u05ff]/.test(winnerName) ? "en-US" : targetLang;
+    if (voice && teamSpeech.lang === targetLang) teamSpeech.voice = voice;
+    else if (teamSpeech.lang === "en-US") {
+      const enVoice = pickCoolAnnouncerVoice("en");
+      if (enVoice) teamSpeech.voice = enVoice;
+    }
+    teamSpeech.rate = isHe ? 0.9 : 0.85;
+    teamSpeech.pitch = isHe ? 0.82 : 0.78;
+    teamSpeech.volume = 1;
+
+    intro.onend = () => {
+      winnerAnnouncementTimer = setTimeout(() => {
+        playWinnerFanfare("reveal");
+        try {
+          window.speechSynthesis.speak(teamSpeech);
+        } catch (_) {}
+      }, 480);
+    };
+
+    winnerAnnouncementTimer = setTimeout(() => {
+      try {
+        window.speechSynthesis.speak(intro);
+      } catch (_) {}
+    }, 260);
+  } catch (_) {}
+}
+
 function showGameDialog(key) {
   const details = gameDetailsByKey.get(key);
   if (!details) return;
@@ -2165,6 +3430,7 @@ function showGameDialog(key) {
   activeGameDetail = details;
   renderGameDialog(details.game, details.leagueId);
   if (!els.gameDialog.open) els.gameDialog.showModal();
+  announceGameWinner(details.game);
   if (details.leagueId === "israel" && !details.game.venue) {
     loadIsraelGameVenue(details, gameVenueRequestId);
   }
@@ -2244,13 +3510,14 @@ function renderStandings(groups) {
 }
 
 function syncViewMode() {
-  const showGames = !standingsView;
+  const showGames = !standingsView && !playersView;
   const dayActive = showGames && !weekView;
   const weekActive = showGames && weekView;
   els.dateToolbar.hidden = !dayActive;
   els.gamesList.hidden = !showGames;
   els.loadMoreRow.hidden = !showGames;
-  els.standingsPanel.hidden = showGames;
+  els.standingsPanel.hidden = !standingsView;
+  els.playersPanel.hidden = !playersView;
   els.nbaStandingsToggle.hidden = !(standingsView && activeLeague === "nba");
   els.combinedStandingsButton.classList.toggle("is-active", nbaStandingsMode === "combined");
   els.combinedStandingsButton.setAttribute("aria-pressed", String(nbaStandingsMode === "combined"));
@@ -2258,17 +3525,24 @@ function syncViewMode() {
   els.divisionStandingsButton.setAttribute("aria-pressed", String(nbaStandingsMode === "division"));
   els.conferenceStandingsButton.classList.toggle("is-active", nbaStandingsMode === "conference");
   els.conferenceStandingsButton.setAttribute("aria-pressed", String(nbaStandingsMode === "conference"));
-  els.scoresTitle.textContent = standingsView ? t("standings") : t("scoresAndGames");
+  els.scoresTitle.textContent = playersView
+    ? `${t("playerRankingsTitle")} · ${localizedLeagueName(LEAGUES[activeLeague])}`
+    : standingsView
+      ? t("standings")
+      : t("scoresAndGames");
   els.dayViewButton.classList.toggle("is-active", dayActive);
   els.dayViewButton.setAttribute("aria-pressed", String(dayActive));
   els.weekViewButton.classList.toggle("is-active", weekActive);
   els.weekViewButton.setAttribute("aria-pressed", String(weekActive));
   els.standingsViewButton.classList.toggle("is-active", standingsView);
   els.standingsViewButton.setAttribute("aria-pressed", String(standingsView));
+  els.playersViewButton.classList.toggle("is-active", playersView);
+  els.playersViewButton.setAttribute("aria-pressed", String(playersView));
 }
 
 function updateLeagueLabels() {
   const league = LEAGUES[activeLeague];
+  els.nbaDashboard.hidden = activeLeague !== "nba";
   const leagueName = localizedLeagueName(league);
   els.pageTitle.innerHTML = `${activeLanguage === "he" ? "תוצאות" : "Scores"} <span>${escapeHtml(leagueName)}</span>`;
   els.description.textContent = activeLanguage === "en" ? league.descriptionEn : league.description;
@@ -2376,12 +3650,15 @@ function setLeague(leagueId) {
   activeLeague = leagueId;
   setLeagueBackgroundLogo(leagueId);
   loadView();
+  if (playersView) loadPlayersPanel();
+  if (leagueId === "nba") loadNbaDashboard();
 }
 
 function showWeekView() {
-  const wasStandings = standingsView;
+  const wasOther = standingsView || playersView;
   standingsView = false;
-  weekView = wasStandings || !weekView;
+  playersView = false;
+  weekView = wasOther || !weekView;
   if (weekView) {
     selectedDate = getIsraelDate();
     renderDateStrip();
@@ -2396,6 +3673,35 @@ els.leagueList.addEventListener("click", (event) => {
   if (button) setLeague(button.dataset.league);
 });
 
+els.followedPlayerList.addEventListener("click", (event) => {
+  const removeButton = event.target.closest("[data-player-unfollow]");
+  if (removeButton) {
+    const entry = followedPlayers.find((favorite) => followedPlayerKey(favorite.leagueId, favorite.player) === removeButton.dataset.playerUnfollow);
+    if (entry) updatePlayerFollow(entry.leagueId, entry.player, false);
+    return;
+  }
+  const playerButton = event.target.closest("[data-player-key]");
+  if (playerButton) showPlayerDialog(playerButton.dataset.playerKey);
+});
+els.nbaDashboard.addEventListener("click", (event) => {
+  const playerButton = event.target.closest("[data-player-key]");
+  if (playerButton) showPlayerDialog(playerButton.dataset.playerKey);
+});
+els.nbaDashboardRefresh.addEventListener("click", () => loadNbaDashboard(true));
+els.gameDialogContent.addEventListener("click", (event) => {
+  const fantasyButton = event.target.closest("[data-player-fantasy]");
+  if (fantasyButton && activePlayerProfile) {
+    toggleFantasyPlayer(activePlayerProfile);
+    return;
+  }
+  const followButton = event.target.closest("[data-player-follow]");
+  if (!followButton || !activePlayerProfile) return;
+  updatePlayerFollow(
+    activePlayerProfile.leagueId,
+    activePlayerProfile.player,
+    !isFollowingPlayer(activePlayerProfile.leagueId, activePlayerProfile.player)
+  );
+});
 els.teamSearch.addEventListener("input", loadTeamSearch);
 els.teamSearchLeague.addEventListener("change", loadTeamSearch);
 document.getElementById("team-tools").addEventListener("click", (event) => {
@@ -2452,16 +3758,80 @@ els.nextDay.addEventListener("click", () => {
   loadView();
 });
 els.dayViewButton.addEventListener("click", () => {
-  if (weekView || standingsView) {
+  if (weekView || standingsView || playersView) {
     weekView = false;
     standingsView = false;
+    playersView = false;
     loadView();
   }
 });
 els.weekViewButton.addEventListener("click", showWeekView);
 els.standingsViewButton.addEventListener("click", () => {
+  playersView = false;
   standingsView = !standingsView;
   loadView();
+});
+els.playersViewButton.addEventListener("click", () => {
+  standingsView = false;
+  weekView = false;
+  playersView = true;
+  syncViewMode();
+  loadPlayersPanel();
+});
+els.playersPanelCategory.addEventListener("change", loadPlayersPanel);
+els.playersPanelSearch.addEventListener("input", renderPlayersPanelTable);
+els.playersPanelContent.addEventListener("click", (event) => {
+  const playerButton = event.target.closest("[data-player-key]");
+  if (playerButton) showPlayerDialog(playerButton.dataset.playerKey);
+});
+els.injuriesButton.addEventListener("click", openInjuriesDialog);
+els.injuriesDialogClose.addEventListener("click", () => els.injuriesDialog.close());
+els.injuriesDialog.addEventListener("click", (event) => {
+  if (event.target === els.injuriesDialog) els.injuriesDialog.close();
+});
+els.injuriesSearchInput.addEventListener("input", () => renderInjuriesDialogList(els.injuriesSearchInput.value));
+els.fantasyButton.addEventListener("click", openFantasyDialog);
+els.fantasyDialogClose.addEventListener("click", () => els.fantasyDialog.close());
+els.fantasyDialog.addEventListener("click", (event) => {
+  if (event.target === els.fantasyDialog) els.fantasyDialog.close();
+});
+els.fantasyClearButton.addEventListener("click", () => {
+  fantasyTeam = [];
+  saveFantasyTeam();
+  renderFantasyTeam();
+  renderPlayerProfileIfOpen();
+});
+els.fantasyBrowseButton.addEventListener("click", () => {
+  els.fantasyDialog.close();
+  standingsView = false;
+  weekView = false;
+  playersView = true;
+  syncViewMode();
+  loadPlayersPanel();
+});
+els.fantasyRoster.addEventListener("change", (event) => {
+  const select = event.target.closest("[data-fantasy-slot]");
+  if (!select) return;
+  const entry = fantasyTeam.find((item) => item.key === select.dataset.fantasySlot);
+  if (entry) {
+    entry.slot = select.value;
+    saveFantasyTeam();
+  }
+});
+els.fantasyRoster.addEventListener("click", (event) => {
+  const removeButton = event.target.closest("[data-fantasy-remove]");
+  if (removeButton) {
+    fantasyTeam = fantasyTeam.filter((item) => item.key !== removeButton.dataset.fantasyRemove);
+    saveFantasyTeam();
+    renderFantasyTeam();
+    renderPlayerProfileIfOpen();
+    return;
+  }
+  const playerButton = event.target.closest("[data-player-key]");
+  if (playerButton) {
+    els.fantasyDialog.close();
+    showPlayerDialog(playerButton.dataset.playerKey);
+  }
 });
 els.combinedStandingsButton.addEventListener("click", () => {
   if (nbaStandingsMode === "combined") return;
@@ -2489,6 +3859,447 @@ els.nicknameDialog.addEventListener("click", (event) => {
 els.nicknameForm.addEventListener("submit", (event) => {
   event.preventDefault();
   saveNickname();
+});
+
+const SCORER_AI_CHIPS = {
+  he: [
+    "תוצאות היום",
+    "המשחקים הבאים",
+    "דירוג הליגה",
+    "מובילי נקודות NBA",
+    "פציעות NBA",
+    "פרט על דני אבדיה",
+    "חוק 24 שניות"
+  ],
+  en: [
+    "Today's scores",
+    "Upcoming games",
+    "Standings",
+    "NBA scoring leaders",
+    "NBA injuries",
+    "Tell me about Nikola Jokic",
+    "24-second rule"
+  ]
+};
+
+const BASKETBALL_KEYWORDS = [
+  "basketball", "basket", "nba", "euroleague", "euro", "fiba", "wnba", "winner", "israeli league",
+  "hoop", "court", "rim", "net", "ball", "dribble", "dunk", "slam", "layup", "rebound", "assist",
+  "steal", "block", "turnover", "foul", "free throw", "three pointer", "3pt", "3-pointer", "shot clock",
+  "24 second", "8 second", "3 second", "travel", "traveling", "double dribble", "overtime", "quarter",
+  "halftime", "tipoff", "tip-off", "playoff", "playoffs", "finals", "mvp", "all-star", "draft", "trade",
+  "coach", "roster", "lineup", "guard", "forward", "center", "point guard", "shooting guard",
+  "small forward", "power forward", "pg", "sg", "sf", "pf", "triple double", "double double",
+  "ppg", "rpg", "apg", "spg", "bpg", "fg%", "standings", "ranking", "rankings", "leader", "leaders",
+  "score", "scores", "game", "games", "match", "schedule", "upcoming", "live", "final", "today",
+  "injury", "injuries", "injured", "team", "teams", "player", "players", "stat", "stats", "history",
+  "rule", "rules", "zone", "man to man", "pick and roll", "alley oop", "buzzer beater",
+  "lakers", "celtics", "warriors", "bucks", "nuggets", "suns", "heat", "knicks", "bulls", "nets",
+  "sixers", "76ers", "mavericks", "mavs", "clippers", "thunder", "timberwolves", "wolves", "spurs",
+  "rockets", "grizzlies", "pelicans", "kings", "hawks", "hornets", "magic", "pacers", "pistons",
+  "cavaliers", "cavs", "raptors", "wizards", "blazers", "jazz", "maccabi", "hapoel", "real madrid",
+  "barcelona", "olympiacos", "panathinaikos", "fenerbahce", "efes", "monaco", "partizan", "zalgiris",
+  "virtus", "baskonia", "milano", "jerusalem", "tel aviv", "holon", "herzliya", "rishon", "eilat",
+  "lebron", "curry", "jokic", "giannis", "doncic", "tatum", "durant", "embiid", "booker", "morant",
+  "edwards", "shai", "gilgeous", "wembanyama", "wemby", "avdija", "deni", "jordan", "kobe", "bryant",
+  "כדורסל", "סל", "מגרש", "פרקט", "אן בי איי", "יורוליג", "יורו", "ווינר", "ליגת העל",
+  "ליגה", "ליגות", "תוצאה", "תוצאות", "משחק", "משחקים", "לוח", "קרובים", "היום", "חי", "שידור",
+  "דירוג", "טבלה", "מקום", "אזור", "חטיבה", "מזרח", "מערב", "פלייאוף", "גמר", "רבע", "הארכה",
+  "נקודות", "נקודה", "שלשה", "שלשות", "ריבאונד", "ריבאונדים", "אסיסט", "אסיסטים", "חטיפה",
+  "חטיפות", "חסימה", "חסימות", "איבוד", "איבודים", "עבירה", "עבירות", "עונשין", "זריקה", "זריקות",
+  "הטבעה", "דאנק", "ליי אפ", "כדרור", "צעדים", "דאבל", "טריפל", "שחקן", "שחקנים", "קבוצה",
+  "קבוצות", "סגל", "מאמן", "חמישייה", "חילוף", "חילופים", "פציעה", "פציעות", "פצוע", "מוביל",
+  "מובילים", "סטטיסטיקה", "ממוצע", "ממוצעים", "היסטוריה", "חוק", "חוקים", "24 שניות", "3 שניות",
+  "8 שניות", "שעון זריקות", "רכז", "קלע", "גארד", "פורוורד", "סנטר", "עמדה", "עמדות", "אולם",
+  "מכבי", "הפועל", "ירושלים", "תל אביב", "חולון", "הרצליה", "ראשון", "נס ציונה", "אילת",
+  "רמת גן", "באר שבע", "קריית אתא", "אשדוד", "גליל", "לייקרס", "סלטיקס", "ווריורס", "באקס",
+  "נאגטס", "סאנס", "היט", "ניקס", "בולס", "מאבריקס", "ריאל", "ברצלונה", "אולימפיאקוס",
+  "פנאתינייקוס", "פנרבחצ", "מונאקו", "פרטיזן", "זלגיריס", "לברון", "קארי", "יוקיץ", "יאניס",
+  "דונצ", "טייטום", "דוראנט", "דני אבדיה", "אבדיה", "ג׳ורדן", "גורדן", "קובי", "במעקב", "עוקב",
+  "הקבוצות שלי", "השחקנים שלי", "שעון", "שריקה", "פיק אנד רול", "אליי אופ", "בונוס"
+];
+
+const OFF_TOPIC_KEYWORDS = [
+  "weather", "recipe", "cook", "pizza", "movie", "film", "song", "music", "politics", "election",
+  "president", "war", "stock", "crypto", "bitcoin", "programming", "python", "javascript", "html",
+  "css", "homework", "math", "physics", "chemistry", "football", "soccer", "messi", "ronaldo",
+  "tennis", "baseball", "hockey", "nfl", "fifa", "premier league", "champions league", "la liga",
+  "מזג אוויר", "מתכון", "בישול", "פיצה", "אוכל", "סרט", "סדרה", "שיר", "מוזיקה", "פוליטיקה",
+  "בחירות", "נשיא", "מלחמה", "מניות", "קריפטו", "ביטקוין", "תכנות", "פייתון", "קוד", "שיעורי בית",
+  "מתמטיקה", "פיזיקה", "כימיה", "כדורגל", "מסי", "רונאלדו", "טניס", "בייסבול", "הוקי", "פוטבול"
+];
+
+let scorerAiInitialized = false;
+
+function formatScorerAiText(text) {
+  return escapeHtml(text)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/(https:\/\/[a-z]+\.wikipedia\.org\/[^\s<]+)/g, '<a class="scorer-ai-link" href="$1" target="_blank" rel="noopener noreferrer">$1 ↗</a>')
+    .replace(/\n/g, "<br>");
+}
+
+function appendScorerAiMessage(role, text, isThinking = false) {
+  const bubble = document.createElement("div");
+  bubble.className = `scorer-ai-message is-${role}${isThinking ? " is-thinking" : ""}`;
+  bubble.innerHTML = formatScorerAiText(text);
+  els.scorerAiMessages.appendChild(bubble);
+  els.scorerAiMessages.scrollTop = els.scorerAiMessages.scrollHeight;
+  return bubble;
+}
+
+function renderScorerAiChips() {
+  const chips = SCORER_AI_CHIPS[activeLanguage] || SCORER_AI_CHIPS.he;
+  els.scorerAiChips.innerHTML = chips
+    .map((chip) => `<button type="button" class="scorer-ai-chip" data-scorer-chip="${escapeHtml(chip)}">${escapeHtml(chip)}</button>`)
+    .join("");
+}
+
+function openScorerAiDialog() {
+  renderScorerAiChips();
+  if (!scorerAiInitialized) {
+    scorerAiInitialized = true;
+    const greetingName = nickname ? ` ${nickname}` : "";
+    appendScorerAiMessage("bot", t("scorerAiWelcome").replace("{name}", greetingName));
+  }
+  if (!els.scorerAiDialog.open) els.scorerAiDialog.showModal();
+  requestAnimationFrame(() => {
+    try {
+      els.scorerAiInput.focus({ preventScroll: false });
+    } catch (_) {
+      // Mobile browsers open keyboard when user taps the input.
+    }
+  });
+}
+
+function detectLeagueFromQuery(query) {
+  if (/(euroleague|euro|יורוליג|יורו)/i.test(query)) return "euroleague";
+  if (/(israel|winner|ליגה ישראלית|ליגת העל|ווינר|ישראל)/i.test(query)) return "israel";
+  if (/(nba|אן בי איי|אנ בי איי)/i.test(query)) return "nba";
+  return activeLeague;
+}
+
+function isBasketballGreeting(query) {
+  const cleaned = query.trim().toLowerCase().replace(/[!?..,]/g, "");
+  return /^(hi|hello|hey|yo|help|what can you do|היי|שלום|אהלן|מה שלומך|עזרה|מה אתה יודע|מי אתה)$/i.test(cleaned);
+}
+
+function isBasketballQuery(query) {
+  const lower = query.toLowerCase();
+  if (isBasketballGreeting(lower)) return true;
+  if (OFF_TOPIC_KEYWORDS.some((word) => lower.includes(word))) return false;
+  if (BASKETBALL_KEYWORDS.some((word) => lower.includes(word))) return true;
+  const followedNames = [
+    ...followedTeams.map((entry) => [entry.team.name, entry.team.localName, entry.team.shortName]),
+    ...followedPlayers.map((entry) => [entry.player.name])
+  ].flat().filter(Boolean).map((name) => name.toLowerCase());
+  if (followedNames.some((name) => name.length >= 3 && lower.includes(name))) return true;
+  return false;
+}
+
+function formatGameLine(game) {
+  const home = game.home.displayName || game.home.name;
+  const away = game.away.displayName || game.away.name;
+  if (game.status === "live") {
+    return `🔴 **${home} ${game.home.score}–${game.away.score} ${away}** (${t("live")})`;
+  }
+  if (game.status === "final") {
+    return `✅ **${home} ${game.home.score}–${game.away.score} ${away}** (${t("final")})`;
+  }
+  const time = game.startAt ? formatGameTime(game) : t("noTime");
+  return `🕒 **${home}** ${t("vs")} **${away}** · ${time}`;
+}
+
+function getBasketballRuleAnswer(lower, isHe) {
+  if (/(24|shot clock|שעון זריקות)/i.test(lower)) {
+    return isHe
+      ? "⏱️ **חוק 24 השניות**: לקבוצה התוקפת יש 24 שניות לזרוק כך שהכדור יפגע בטבעת. אחרי ריבאונד התקפה (ב-NBA וביורוליג) השעון מתאפס ל-14 שניות."
+      : "⏱️ **24-Second Shot Clock**: The offense has 24 seconds to attempt a shot that hits the rim. After an offensive rebound (NBA & EuroLeague), it resets to 14 seconds.";
+  }
+  if (/(3 second|3 שניות|שלוש שניות)/i.test(lower)) {
+    return isHe
+      ? "⏱️ **חוק 3 השניות**: שחקן התקפה לא יכול לשהות בתוך הרחבה (הצבע) יותר מ-3 שניות רצופות. ב-NBA קיים גם חוק 3 שניות בהגנה."
+      : "⏱️ **3-Second Rule**: An offensive player cannot remain in the paint for more than 3 consecutive seconds. The NBA also enforces a defensive 3-second violation.";
+  }
+  if (/(8 second|8 שניות|שמונה שניות)/i.test(lower)) {
+    return isHe
+      ? "⏱️ **חוק 8 השניות**: לקבוצה התוקפת יש 8 שניות להעביר את הכדור מחצי המגרש שלה אל החצי של היריבה."
+      : "⏱️ **8-Second Rule**: A team has 8 seconds to advance the ball past half-court.";
+  }
+  if (/(travel|צעדים)/i.test(lower)) {
+    return isHe
+      ? "👟 **צעדים (Traveling)**: אסור לזוז עם הכדור בלי לכדרר מעבר לשני צעדים מותרים (Gather + 2 steps)."
+      : "👟 **Traveling**: You cannot move while holding the ball without dribbling beyond the allowed gather and two steps.";
+  }
+  if (/(double dribble|כדרור כפול)/i.test(lower)) {
+    return isHe
+      ? "✋ **כדרור כפול (Double Dribble)**: אסור לכדרר בשתי ידיים יחד, או להפסיק כדרור ולהתחיל לכדרר שוב."
+      : "✋ **Double Dribble**: You cannot dribble with both hands simultaneously or stop dribbling and start again.";
+  }
+  if (/(foul|עביר|עונשין|free throw|בונוס|bonus)/i.test(lower)) {
+    return isHe
+      ? "🚨 **עבירות וזריקות עונשין**:\n• ב-NBA: שחקן יוצא ב-**6 עבירות** (5 ב-FIBA/יורוליג/ישראל).\n• עבירה בזריקה מעניקה 2 או 3 זריקות עונשין (או 1 אם הכדור נכנס — 'אנד וואן')."
+      : "🚨 **Fouls & Free Throws**:\n• NBA: players foul out at **6 personal fouls** (5 in EuroLeague/FIBA/Israel).\n• A shooting foul awards 2 or 3 free throws (or 1 on a made basket — an and-one).";
+  }
+  if (/(overtime|הארכה|רבע|quarter)/i.test(lower)) {
+    return isHe
+      ? "⏳ **זמני משחק**:\n• **NBA**: 4 רבעים של **12 דקות** (סה\"כ 48 דק').\n• **יורוליג וליגת העל**: 4 רבעים של **10 דקות** (סה\"כ 40 דק').\n• **הארכה**: 5 דקות בכל הליגות עד שיש הכרעה."
+      : "⏳ **Game Length**:\n• **NBA**: 4 quarters × **12 minutes** (48 min).\n• **EuroLeague & Israeli League**: 4 quarters × **10 minutes** (40 min).\n• **Overtime**: 5 minutes until a winner is decided.";
+  }
+  if (/(position|עמד|רכז|קלע|גארד|פורוורד|סנטר|pg|sg|sf|pf)/i.test(lower)) {
+    return isHe
+      ? "🧭 **5 העמדות בכדורסל**:\n• **PG (רכז)** — מנהל את ההתקפה.\n• **SG (קלע)** — סקורר וקליעה מבחוץ.\n• **SF (סמול פורוורד)** — שחקן כנף רב-תכליתי.\n• **PF (פאוור פורוורד)** — משחק פנים וחוץ, ריבאונד.\n• **C (סנטר)** — שומר על הטבעת, ריבאונדים וחסימות."
+      : "🧭 **The 5 Basketball Positions**:\n• **PG (Point Guard)** — runs the offense.\n• **SG (Shooting Guard)** — perimeter scoring.\n• **SF (Small Forward)** — versatile wing.\n• **PF (Power Forward)** — inside/outside play & rebounding.\n• **C (Center)** — rim protection, rebounding, screens.";
+  }
+  if (/(triple double|double double|טריפל|דאבל)/i.test(lower)) {
+    return isHe
+      ? "📊 **דאבל-דאבל**: דו-ספרתי (10+) ב-2 קטגוריות (נקודות, ריבאונדים, אסיסטים, חטיפות, חסימות).\n**טריפל-דאבל**: דו-ספרתי ב-3 קטגוריות."
+      : "📊 **Double-Double**: 10+ in two stat categories (PTS, REB, AST, STL, BLK).\n**Triple-Double**: 10+ in three stat categories.";
+  }
+  if (/(rule|rules|חוק|חוקים)/i.test(lower)) {
+    return isHe
+      ? "📘 **חוקי כדורסל עיקריים**:\n• קליעה רגילה = **2 נק'**, מחוץ לקשת = **3 נק'**, עונשין = **1 נק'**.\n• **24 שניות** להתקפה, **8 שניות** לעבור חצי, **3 שניות** בצבע.\n• אסור לבצע **צעדים** או **כדרור כפול**.\n• **NBA**: 4×12 דק' (6 עבירות), **יורוליג/ישראל**: 4×10 דק' (5 עבירות)."
+      : "📘 **Core Basketball Rules**:\n• Field goal = **2 pts**, beyond the arc = **3 pts**, free throw = **1 pt**.\n• **24s** shot clock, **8s** backcourt, **3s** in the paint.\n• No **traveling** or **double dribble**.\n• **NBA**: 4×12 min (6 fouls), **EuroLeague/Israel**: 4×10 min (5 fouls).";
+  }
+  return "";
+}
+
+const HEBREW_WIKIPEDIA_API_URL = "https://he.wikipedia.org/w/api.php";
+
+function extractPlayerQueryName(query) {
+  const patterns = [
+    /^(?:פרט|ספר|תפרט|תספר|תן מידע|מידע|הסבר)\s+(?:לי\s+)?(?:על|לגבי)\s+(?:השחקן\s+|שחקן הכדורסל\s+)?(.+)$/i,
+    /^(?:מי\s+(?:זה|הוא|היא))\s+(.+)$/i,
+    /^(?:tell me about|who is|details?(?: about| on)?|info(?:rmation)?(?: about| on)?|bio(?: of| for)?)\s+(?:the player\s+)?(.+)$/i
+  ];
+  for (const pattern of patterns) {
+    const match = query.trim().replace(/[?.!]+$/, "").match(pattern);
+    if (match && match[1]) return match[1].trim();
+  }
+  return "";
+}
+
+function isBasketballWikiExtract(text) {
+  return /(כדורסל|כדורסלן|NBA|יורוליג|ליגת העל|פיב\"א|FIBA|EuroLeague|basketball|basketball player|guard|forward|center|power forward|small forward|point guard|shooting guard|drafted|MVP|אולסטאר|דראפט|רכז|קלע|פורוורד|סנטר)/i.test(text || "");
+}
+
+async function fetchWikiPlayerFromApi(apiBase, langHost, searchTerm) {
+  const searchUrl = `${apiBase}?action=query&list=search&srsearch=${encodeURIComponent(searchTerm)}&srlimit=3&format=json&origin=*`;
+  const searchData = await fetchJson(searchUrl);
+  const results = searchData.query?.search || [];
+  for (const hit of results) {
+    const title = hit.title;
+    if (!title) continue;
+    const summaryUrl = `${apiBase}?action=query&prop=extracts&exintro=1&explaintext=1&titles=${encodeURIComponent(title)}&format=json&origin=*`;
+    const summaryData = await fetchJson(summaryUrl);
+    const page = Object.values(summaryData.query?.pages || {})[0];
+    const extract = String(page?.extract || "").trim();
+    if (!extract) continue;
+    if (isBasketballWikiExtract(extract)) {
+      const shortExtract = extract.length > 520 ? `${extract.slice(0, 517).trim()}…` : extract;
+      return {
+        title: page.title || title,
+        extract: shortExtract,
+        url: `https://${langHost}/wiki/${encodeURIComponent((page.title || title).replace(/ /g, "_"))}`
+      };
+    }
+  }
+  return null;
+}
+
+async function fetchBasketballWikipediaSummary(name) {
+  const cacheKey = `wiki:player:${activeLanguage}:${name.toLowerCase()}`;
+  return cacheTeamData(cacheKey, async () => {
+    const hasHebrew = /[\u0590-\u05ff]/.test(name);
+    const attempts = hasHebrew
+      ? [
+          [HEBREW_WIKIPEDIA_API_URL, "he.wikipedia.org"],
+          [WIKIPEDIA_API_URL, "en.wikipedia.org"]
+        ]
+      : [
+          [WIKIPEDIA_API_URL, "en.wikipedia.org"],
+          [HEBREW_WIKIPEDIA_API_URL, "he.wikipedia.org"]
+        ];
+    for (const [apiBase, langHost] of attempts) {
+      const found = await fetchWikiPlayerFromApi(apiBase, langHost, name);
+      if (found) return found;
+    }
+    return null;
+  });
+}
+
+async function generateBasketballScorerReply(query) {
+  const isHe = activeLanguage === "he";
+  const lower = query.toLowerCase();
+
+  if (isBasketballGreeting(lower)) {
+    const namePart = nickname ? ` ${nickname}` : "";
+    return isHe
+      ? `שלום${namePart}! אני **BasketballScorer** 🏀\nאני יכול לעזור עם: **תוצאות היום**, **משחקים קרובים**, **דירוג הליגה**, **מובילי סטטיסטיקה ב-NBA**, **פציעות**, **היום בהיסטוריה**, **חוקי כדורסל** ו**פירוט על שחקנים מוויקיפדיה** (למשל: "פרט על דני אבדיה").`
+      : `Hey${namePart}! I'm **BasketballScorer** 🏀\nI can help with: **today's scores**, **upcoming games**, **standings**, **NBA stat leaders**, **injuries**, **NBA history**, **basketball rules**, and **Wikipedia player details** (e.g. "tell me about Nikola Jokic").`;
+  }
+
+  const wikiPlayerName = extractPlayerQueryName(query);
+  if (wikiPlayerName) {
+    const wikiInfo = await fetchBasketballWikipediaSummary(wikiPlayerName);
+    if (wikiInfo) {
+      return `📖 **${wikiInfo.title}**\n${wikiInfo.extract}\n\n${t("scorerAiWikiLabel")}: ${wikiInfo.url}`;
+    }
+    return isHe
+      ? t("scorerAiWikiNotFound").replace("{name}", wikiPlayerName) + "\n" + t("scorerAiOffTopic")
+      : t("scorerAiWikiNotFound").replace("{name}", wikiPlayerName) + "\n" + t("scorerAiOffTopic");
+  }
+
+  if (!isBasketballQuery(query)) {
+    return t("scorerAiOffTopic");
+  }
+
+  const ruleAnswer = getBasketballRuleAnswer(lower, isHe);
+  if (ruleAnswer) return ruleAnswer;
+
+  const leagueId = detectLeagueFromQuery(lower);
+  const leagueName = localizedLeagueName(LEAGUES[leagueId]);
+
+  if (/(my team|followed team|following|הקבוצות שלי|במעקב|עוקב)/.test(lower) && !/(player|שחקנ)/.test(lower)) {
+    if (!followedTeams.length) {
+      return isHe
+        ? "עדיין לא הוספת קבוצות למעקב. לחץ על סמל החיפוש או ה-+ תחת 'הקבוצות שלי' כדי להוסיף קבוצה!"
+        : "You aren't following any teams yet. Use the search or + button under 'Following' to add a team!";
+    }
+    const list = followedTeams.map((entry) => `• **${entry.team.name}** (${localizedLeagueName(LEAGUES[entry.leagueId])})`).join("\n");
+    return isHe ? `⭐ **הקבוצות שבמעקב שלך:**\n${list}` : `⭐ **Your followed teams:**\n${list}`;
+  }
+  if (/(my player|followed player|השחקנים שלי)/.test(lower)) {
+    if (!followedPlayers.length) {
+      return isHe
+        ? "עדיין לא עקבת אחרי שחקנים. פתח סגל של קבוצה כדי לעקוב אחרי שחקנים!"
+        : "You aren't following any players yet. Open a team roster to follow players!";
+    }
+    const list = followedPlayers.map((entry) => `• **${entry.player.name}** (${localizedLeagueName(LEAGUES[entry.leagueId])})`).join("\n");
+    return isHe ? `⭐ **השחקנים שבמעקב שלך:**\n${list}` : `⭐ **Your followed players:**\n${list}`;
+  }
+
+  if (/(injur|פציע|פצוע)/.test(lower)) {
+    const injuries = await cacheTeamData("nba:injuries", fetchNbaInjuries);
+    if (!injuries.length) {
+      return isHe ? "לא דווחו פציעות פעילות ב-NBA כרגע." : "No active NBA injuries are reported right now.";
+    }
+    const top = injuries.slice(0, 6).map((item) => `• **${item.player}** (${item.team}) — ${item.status}`).join("\n");
+    return isHe
+      ? `🩹 **מעקב פציעות NBA** (${injuries.length} דיווחים):\n${top}`
+      : `🩹 **NBA Injury Tracker** (${injuries.length} reports):\n${top}`;
+  }
+
+  if (/(history|היסטורי)/.test(lower)) {
+    const events = await cacheTeamData(`nba:history:${getIsraelDate()}`, fetchNbaHistory);
+    if (!events.length) {
+      return isHe ? "לא נמצאו אירועי NBA מתוארכים להיום." : "No dated NBA history events were found for today.";
+    }
+    const list = events.slice(0, 3).map((ev) => `• **${ev.year}**: ${ev.text}`).join("\n");
+    return isHe ? `📜 **היום בהיסטוריית ה-NBA:**\n${list}` : `📜 **This day in NBA history:**\n${list}`;
+  }
+
+  if (/(leader|ranking|top scorer|מוביל|דירוג שחקנ|מלכ|הכי הרבה נקודות|הכי הרבה ריבאונד|הכי הרבה אסיסט|הכי הרבה חסימ|הכי הרבה חטיפ)/.test(lower)) {
+    let category = "pointsPerGame";
+    let labelHe = "נקודות למשחק";
+    let labelEn = "PPG";
+    if (/(rebound|ריבאונד)/.test(lower)) {
+      category = "reboundsPerGame"; labelHe = "ריבאונדים למשחק"; labelEn = "RPG";
+    } else if (/(assist|אסיסט)/.test(lower)) {
+      category = "assistsPerGame"; labelHe = "אסיסטים למשחק"; labelEn = "APG";
+    } else if (/(steal|חטיפ)/.test(lower)) {
+      category = "stealsPerGame"; labelHe = "חטיפות למשחק"; labelEn = "SPG";
+    } else if (/(block|חסימ)/.test(lower)) {
+      category = "blocksPerGame"; labelHe = "חסימות למשחק"; labelEn = "BPG";
+    }
+    const leaders = await fetchNbaLeagueLeaders(category);
+    if (!leaders.length) {
+      return isHe ? "לא הצלחתי לטעון כרגע את מובילי ה-NBA." : "Couldn't load NBA leaders right now.";
+    }
+    const top = leaders.slice(0, 5)
+      .map((item, idx) => `${idx + 1}. **${item.player.name}** — ${item.value}`)
+      .join("\n");
+    return isHe
+      ? `🏆 **מובילי NBA — ${labelHe}:**\n${top}`
+      : `🏆 **NBA Leaders — ${labelEn}:**\n${top}`;
+  }
+
+  if (/(standing|table|rank|דירוג|טבלה|מקום ראשון|מי מוביל את הליגה)/.test(lower)) {
+    const groups = await fetchStandings(leagueId);
+    if (!groups?.length) {
+      return isHe ? `אין כרגע נתוני דירוג ל-${leagueName}.` : `No standings available for ${leagueName} right now.`;
+    }
+    const sections = groups.slice(0, 2).map((group) => {
+      const top = (group.rows || []).slice(0, 5)
+        .map((row) => `${row.rank}. **${row.team.name}** (${row.wins}–${row.losses})`)
+        .join("\n");
+      return `**${group.title}**\n${top}`;
+    }).join("\n\n");
+    return isHe ? `📊 **דירוג ${leagueName}:**\n${sections}` : `📊 **${leagueName} Standings:**\n${sections}`;
+  }
+
+  if (/(upcoming|next|schedule|קרובים|הבאים|לוח|מתי)/.test(lower)) {
+    const games = await fetchUpcoming(leagueId);
+    if (!games.length) {
+      return isHe ? `אין כרגע משחקים קרובים ב-${leagueName}.` : `No upcoming games found for ${leagueName}.`;
+    }
+    const lines = games.slice(0, 5).map(formatGameLine).join("\n");
+    return isHe
+      ? `📅 **המשחקים הבאים ב-${leagueName}:**\n${lines}`
+      : `📅 **Upcoming ${leagueName} games:**\n${lines}`;
+  }
+
+  if (/(score|live|today|final|game|match|תוצא|היום|חי|שידור|משחק|נגד|הסתיים)/.test(lower)) {
+    const games = await fetchLeagueDate(leagueId, getIsraelDate());
+    if (!games.length) {
+      return isHe
+        ? `אין משחקים ב-${leagueName} היום. נסה לשאול על "המשחקים הבאים" או על ליגה אחרת (NBA / יורוליג / ליגה ישראלית).`
+        : `No ${leagueName} games today. Try asking for "upcoming games" or another league (NBA / EuroLeague / Israeli League).`;
+    }
+    const lines = games.slice(0, 8).map(formatGameLine).join("\n");
+    return isHe
+      ? `🏀 **משחקי היום ב-${leagueName} (${games.length}):**\n${lines}`
+      : `🏀 **Today's ${leagueName} games (${games.length}):**\n${lines}`;
+  }
+
+  return isHe
+    ? `אני ממוקד ב-100% בכדורסל 🏀\nנסה לשאול בצורה ספציפית, לדוגמה:\n• "תוצאות היום"\n• "המשחקים הבאים ביורוליג"\n• "דירוג ליגה ישראלית"\n• "מובילי נקודות NBA"\n• "פציעות NBA"\n• "חוק 24 שניות"`
+    : `I'm 100% focused on basketball 🏀\nTry a specific question like:\n• "Today's scores"\n• "Upcoming EuroLeague games"\n• "Israeli League standings"\n• "NBA scoring leaders"\n• "NBA injuries"\n• "24-second rule"`;
+}
+
+async function handleScorerAiSubmit(queryText) {
+  const query = String(queryText || "").trim();
+  if (!query) return;
+  appendScorerAiMessage("user", query);
+  els.scorerAiInput.value = "";
+  els.scorerAiSend.disabled = true;
+  const thinkingBubble = appendScorerAiMessage("bot", t("scorerAiThinking"), true);
+  try {
+    const reply = await generateBasketballScorerReply(query);
+    thinkingBubble.classList.remove("is-thinking");
+    thinkingBubble.innerHTML = formatScorerAiText(reply);
+  } catch (error) {
+    console.error("BasketballScorer error:", error);
+    thinkingBubble.classList.remove("is-thinking");
+    thinkingBubble.innerHTML = formatScorerAiText(t("scorerAiError"));
+  } finally {
+    els.scorerAiSend.disabled = false;
+    els.scorerAiMessages.scrollTop = els.scorerAiMessages.scrollHeight;
+  }
+}
+
+els.scorerAiButton.addEventListener("click", openScorerAiDialog);
+els.scorerAiClose.addEventListener("click", () => els.scorerAiDialog.close());
+els.scorerAiDialog.addEventListener("click", (event) => {
+  if (event.target === els.scorerAiDialog) els.scorerAiDialog.close();
+});
+els.scorerAiChips.addEventListener("click", (event) => {
+  const chip = event.target.closest("[data-scorer-chip]");
+  if (!chip) return;
+  handleScorerAiSubmit(chip.dataset.scorerChip);
+});
+els.scorerAiForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  handleScorerAiSubmit(els.scorerAiInput.value);
 });
 els.notificationButton.addEventListener("click", () => {
   if (notificationToken) disableTeamNotifications();
@@ -2525,8 +4336,16 @@ if (window.matchMedia("(display-mode: standalone)").matches || navigator.standal
   installButton.hidden = true;
 }
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
-  navigator.serviceWorker.register("./sw.js")
-    .catch((error) => console.error("Failed to register app service worker:", error));
+  if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+    navigator.serviceWorker.getRegistrations()
+      .then((regs) => Promise.all(regs.map((reg) => reg.unregister())))
+      .then(() => caches.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key)))))
+      .catch(() => {});
+  } else {
+    navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
+      .then((registration) => registration.update().catch(() => {}))
+      .catch((error) => console.error("Failed to register app service worker:", error));
+  }
 }
 for (const gameList of [els.gamesList, els.upcomingList]) {
   gameList.addEventListener("click", activateGameCard);
@@ -2557,6 +4376,7 @@ els.gameDialog.addEventListener("keydown", (event) => {
   els.gameDialog.close();
 });
 els.gameDialog.addEventListener("close", () => {
+  stopWinnerAnnouncement();
   activeGameDetail = null;
   activeTeamProfile = null;
   activePlayerProfile = null;
@@ -2569,6 +4389,7 @@ els.gameDialog.addEventListener("close", () => {
 document.documentElement.lang = activeLanguage;
 document.documentElement.dir = activeLanguage === "he" ? "rtl" : "ltr";
 renderLeagueButtons();
+renderFollowedPlayers();
 setLeagueBackgroundLogo(activeLeague);
 setLanguage(activeLanguage);
 restoreSavedNickname();
